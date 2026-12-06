@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tourist Simulator (Isometric)</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#7ec0ee;
+            font-family:'Trebuchet MS',system-ui,monospace;color:#fff;user-select:none;}
+  #c{display:block;width:100%;height:100%;}
+  .panel{position:fixed;text-shadow:0 2px 4px #0008;pointer-events:none;}
+  #obj{top:12px;left:12px;font-size:15px;line-height:1.6;}
+  #obj h3{margin:0 0 4px;font-size:16px;color:#ffe089;}
+  #stats{top:12px;right:12px;text-align:right;font-size:16px;line-height:1.5;}
+  #prompt{bottom:80px;left:50%;transform:translateX(-50%);font-size:20px;
+          background:rgba(0,0,0,.55);padding:8px 16px;border-radius:8px;display:none;}
+  #prompt kbd{background:#fff3;padding:1px 7px;border-radius:5px;}
+  #ticker{bottom:14px;left:50%;transform:translateX(-50%);font-size:18px;
+          color:#fff;min-height:24px;text-align:center;max-width:78%;}
+  #album{position:fixed;bottom:12px;right:12px;font-size:13px;text-align:right;color:#ffe089;}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s;}
+  #start{position:fixed;inset:0;background:linear-gradient(#2a9d8f,#21323b);
+         display:flex;flex-direction:column;align-items:center;justify-content:center;
+         text-align:center;z-index:10;}
+  #start h1{font-size:46px;margin:0;color:#ffe089;text-shadow:0 4px 12px #000;}
+  #start p{font-size:18px;max-width:600px;line-height:1.6;}
+  #start kbd{background:#fff2;padding:2px 8px;border-radius:5px;font-family:monospace;}
+  #start button{margin-top:18px;font-size:22px;padding:12px 30px;cursor:pointer;
+                border:none;border-radius:10px;background:#ffe089;color:#222;font-weight:bold;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="flash"></div>
+<div class="panel" id="obj"></div>
+<div class="panel" id="stats"></div>
+<div class="panel" id="prompt"></div>
+<div class="panel" id="ticker"></div>
+<div class="panel" id="album"></div>
+
+<div id="start">
+  <h1>🧳 TOURIST SIMULATOR</h1>
+  <p>Welcome to World Landmarks Park — every famous sight in one stroll! Wander
+     this isometric city, snap photos of the great landmarks, haggle for
+     souvenirs, taste the street food, get your passport stamped at the info
+     booth, and hop the tour bus. Have a wonderful holiday!</p>
+  <p><kbd>W A S D</kbd> / <kbd>arrows</kbd> walk &nbsp; <kbd>Shift</kbd> hurry &nbsp;
+     <kbd>E</kbd> photo / interact</p>
+  <button onclick="startGame()">START THE TOUR 📸</button>
+</div>
+
+<script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+let W,H; function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;}
+addEventListener('resize',resize); resize();
+
+const TW=64, TH=32, TW2=TW/2, TH2=TH/2;
+function iso(tx,ty){ return { x:(tx-ty)*TW2, y:(tx+ty)*TH2 }; }
+
+const MS=22;
+const terr=[]; for(let y=0;y<MS;y++){terr.push(new Array(MS).fill(0));}
+const blocked=[]; for(let y=0;y<MS;y++){blocked.push(new Array(MS).fill(false));}
+
+for(let i=2;i<MS-2;i++){ terr[11][i]=1; terr[i][11]=1; }
+
+for(let y=9;y<=13;y++)for(let x=9;x<=13;x++) terr[y][x]=2;
+
+for(let y=3;y<=5;y++)for(let x=15;x<=18;x++) terr[y][x]=3;
+
+for(let y=16;y<=19;y++)for(let x=3;x<=6;x++) terr[y][x]=4;
+function inMap(x,y){return x>=0&&y>=0&&x<MS&&y<MS;}
+function walkable(x,y){ x|=0;y|=0; if(!inMap(x,y))return false; return terr[y][x]!==3 && !blocked[y][x]; }
+
+const P={x:11,y:18, money:50, photos:0, souv:0, food:0, stamp:false, busride:false,
+         dir:'S', moving:false, dead:false};
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true; if(e.code==='KeyE'){e.preventDefault();interact();}});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+
+const ents=[];
+function add(tx,ty,kind,o={}){ const e=Object.assign({tx,ty,kind},o); ents.push(e);
+  if(o.solid){ blocked[ty|0][tx|0]=true; } return e; }
+
+add(11,4,'eiffel',{solid:true,landmark:'the Eiffel Tower'});
+add(4,11,'bigben',{solid:true,landmark:'Big Ben'});
+add(16,11,'colosseum',{solid:true,landmark:'the Colosseum'});
+add(4.5,17.5,'pyramid',{solid:true,landmark:'the Great Pyramid'});
+add(18,16,'liberty',{solid:true,landmark:'the Statue of Liberty'});
+add(8,7,'leaning',{solid:true,landmark:'the Leaning Tower'});
+add(17,7,'windmill',{solid:true,landmark:'the Windmill'});
+add(7,16,'pagoda',{solid:true,landmark:'the Pagoda'});
+
+add(11,11,'fountain',{solid:true});
+add(13,9,'souvenir',{stall:'souvenir'});
+add(9,13,'souvenir',{stall:'souvenir'});
+add(13,13,'foodcart',{stall:'food'});
+add(9,9,'foodcart',{stall:'food'});
+add(12,12,'infobooth',{info:true});
+add(11,20,'hotel',{solid:true,hotel:true});
+add(11,15,'busstop',{bus:true});
+
+const BUS=add(2,11,'bus',{vehicle:true,t:0});
+
+[[6,5],[15,5],[6,14],[15,18],[2,8],[19,9],[3,3],[19,19]].forEach(c=>add(c[0],c[1],'tree'));
+[[10,15],[12,15],[10,7],[12,7]].forEach(c=>add(c[0],c[1],'bench'));
+[[10,11],[12,11],[11,9],[11,13]].forEach(c=>add(c[0],c[1],'lamp'));
+[[5,5.5],[14,6],[6,15]].forEach(c=>add(c[0],c[1],'pigeon',{ph:Math.random()*6}));
+
+const shirts=['#e76f51','#2a9d8f','#e9c46a','#457b9d','#bc6c93','#6a994e'];
+for(let i=0;i<10;i++) add(3+Math.random()*16,3+Math.random()*16,'tourist',
+   {shirt:shirts[i%shirts.length],vx:0,vy:0,ph:Math.random()*6});
+
+[[7,11],[11,6],[15,14],[6,18],[16,4],[12,17]].forEach(c=>add(c[0],c[1],'coin'));
+
+const photographed=new Set();
+function objectives(){return[
+  {t:`Photograph 5 landmarks (${P.photos}/5)`, done:P.photos>=5},
+  {t:`Buy 3 souvenirs (${P.souv}/3)`, done:P.souv>=3},
+  {t:`Taste 3 street foods (${P.food}/3)`, done:P.food>=3},
+  {t:'Get your passport stamped', done:P.stamp},
+  {t:'Ride the tour bus', done:P.busride},
+];}
+
+let last=performance.now(), started=false, msg='', msgT=0, T=0;
+function flash(t){msg=t;msgT=4;}
+function loop(now){ const dt=Math.min(0.05,(now-last)/1000); last=now; T+=dt;
+  if(started) update(dt); render(); hud();
+  requestAnimationFrame(loop);
+}
+function tdist(e){return Math.hypot(e.tx-P.x,e.ty-P.y);}
+
+function update(dt){
+  const run=(keys.ShiftLeft||keys.ShiftRight)?1.8:1, sp=3.2*run;
+
+  let dx=0,dy=0;
+  if(keys.KeyW||keys.ArrowUp){dx-=1;dy-=1;P.dir='N';}
+  if(keys.KeyS||keys.ArrowDown){dx+=1;dy+=1;P.dir='S';}
+  if(keys.KeyA||keys.ArrowLeft){dx-=1;dy+=1;P.dir='W';}
+  if(keys.KeyD||keys.ArrowRight){dx+=1;dy-=1;P.dir='E';}
+  P.moving=dx||dy;
+  if(P.moving){ const m=Math.hypot(dx,dy); dx/=m;dy/=m;
+    const nx=P.x+dx*sp*dt, ny=P.y+dy*sp*dt;
+    if(walkable(nx,P.y))P.x=nx; if(walkable(P.x,ny))P.y=ny;
+  }
+
+  for(const e of ents){
+    if(e.kind==='tourist'){ if(Math.random()<0.02){e.vx=(Math.random()*2-1);e.vy=(Math.random()*2-1);}
+      const nx=e.tx+e.vx*1.2*dt, ny=e.ty+e.vy*1.2*dt;
+      if(walkable(nx,e.ty))e.tx=nx; else e.vx*=-1;
+      if(walkable(e.tx,ny))e.ty=ny; else e.vy*=-1;
+      e.ph+=dt*6*(Math.abs(e.vx)+Math.abs(e.vy)); }
+    if(e.kind==='pigeon'){ e.ph+=dt*4; }
+    if(e.kind==='bus'){
+      e.t=(e.t+dt*0.06)%1; const p=e.t*4;
+      if(p<1){e.tx=2+p*17;e.ty=11;} else if(p<2){e.tx=19;e.ty=11+(p-1)*0;e.tx=19;e.ty=11;}
+
+      e.tx=2+Math.abs(((e.t*2)%2)-1)*17; e.ty=11;
+    }
+    if(e.kind==='coin' && !e.gone && tdist(e)<0.6){ e.gone=true; P.money+=5; flash("💰 Found $5 on the ground!"); }
+  }
+}
+
+function interact(){
+  if(!started)return;
+  let best=null,bd=2.0;
+  for(const e of ents){ if(e.gone)continue;
+    if(!(e.landmark||e.stall||e.info||e.bus||e.hotel))continue;
+    const d=tdist(e); if(d<bd){bd=d;best=e;} }
+  if(!best)return;
+  if(best.landmark){
+    if(!photographed.has(best.kind)){ photographed.add(best.kind); P.photos++; photo();
+      flash(`📸 Photographed ${best.landmark}! (${P.photos}/5)`); }
+    else flash(`You already have a lovely photo of ${best.landmark}.`);
+  } else if(best.stall==='souvenir'){
+    if(P.money>=5){P.money-=5;P.souv++; flash(`🎁 Bought a souvenir! (-$5) (${P.souv}/3)`);}
+    else flash("🎁 Souvenirs are $5 — you're a bit short. Find some coins.");
+  } else if(best.stall==='food'){
+    if(P.money>=4){P.money-=4;P.food++; flash(`🍢 Tasty street food! (-$4) (${P.food}/3)`);}
+    else flash("🍢 Street food is $4 — not enough cash, sorry.");
+  } else if(best.info){
+    if(!P.stamp){P.stamp=true; flash("🛂 Passport stamped at the info booth! Welcome, traveller.");}
+    else flash("ℹ️ 'Enjoy the park! Bus runs along the main road.'");
+  } else if(best.bus){
+    P.busride=true; P.x=11;P.y=19.5; flash("🚌 You ride the tour bus on a scenic loop. Lovely views!");
+  } else if(best.hotel){
+    flash("🏨 The Grand Hotel. Comfy beds and a continental breakfast.");
+  }
+  checkWin();
+}
+function photo(){ const f=document.getElementById('flash'); f.style.opacity='0.9';
+  setTimeout(()=>f.style.opacity='0',120); }
+function checkWin(){ if(objectives().every(o=>o.done)&&!P.won){P.won=true;
+  flash("🏆 Bon voyage! You've seen it all — what a holiday! 🌍");}}
+
+function render(){
+  ctx.fillStyle='#86c5e8'; ctx.fillRect(0,0,W,H);
+  const pc=iso(P.x,P.y), ox=W/2-pc.x, oy=H/2-pc.y;
+
+  for(let sy=0;sy<MS;sy++)for(let sx=0;sx<MS;sx++){
+    const p=iso(sx,sy); drawTile(p.x+ox,p.y+oy,terr[sy][sx],sx,sy);
+  }
+
+  const list=ents.filter(e=>!e.gone).map(e=>({e,d:e.tx+e.ty}));
+  list.push({player:true,d:P.x+P.y});
+  list.sort((a,b)=>a.d-b.d);
+  for(const it of list){
+    if(it.player){ const p=iso(P.x,P.y); drawPerson(p.x+ox,p.y+oy,'#d62828',true); }
+    else { const p=iso(it.e.tx,it.e.ty); (OBJ[it.e.kind]||(()=>{}))(p.x+ox,p.y+oy,it.e); }
+  }
+}
+function drawTile(x,y,t,tx,ty){
+  const cols={0:['#7cb342','#83bd47'],1:['#cbb388','#d2bb91'],2:['#c8c2b0','#d0caba'],
+              3:['#3d9bd6','#49a6df'],4:['#e6cf94','#edd79e']};
+  const c=cols[t]||cols[0]; const shade=((tx+ty)&1)?c[0]:c[1];
+  ctx.fillStyle=shade;
+  ctx.beginPath();
+  ctx.moveTo(x,y-TH2); ctx.lineTo(x+TW2,y); ctx.lineTo(x,y+TH2); ctx.lineTo(x-TW2,y);
+  ctx.closePath(); ctx.fill();
+  if(t===3){ ctx.fillStyle='rgba(255,255,255,.15)';
+    ctx.fillRect(x-6,y-2+Math.sin((tx+ty+T*2))*2,12,2); }
+}
+
+function rc(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+function rr(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+function tr(ax,ay,bx,by,cx,cy,c){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.lineTo(cx,cy);ctx.closePath();ctx.fill();}
+function ci(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}
+function ln(x1,y1,x2,y2,w,c){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
+function shadow(x,y,r){ctx.fillStyle='rgba(0,0,0,.18)';ctx.beginPath();ctx.ellipse(x,y,r,r*0.45,0,0,7);ctx.fill();}
+function sign(x,y,txt,bg,fg){rr(x-22,y-10,44,16,3,bg);ctx.fillStyle=fg||'#fff';
+  ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,x,y-2);ctx.textBaseline='alphabetic';}
+
+function drawPerson(x,y,shirt,isPlayer){ shadow(x,y,11);
+  const skin='#e7b58a';
+  rc(x-4,y-16,3,10,'#3a3a55'); rc(x+1,y-16,3,10,'#3a3a55');
+  rr(x-6,y-26,12,12,3,shirt);
+  ci(x,y-30,5,skin);
+  rr(x-5,y-34,10,4,2,'#5a3a22');
+  if(isPlayer){ rc(x+5,y-26,5,4,'#222'); ci(x+10,y-24,1.5,'#9ef'); }
+}
+
+const OBJ={
+  tree(x,y){shadow(x,y,12); rc(x-2,y-14,4,14,'#7a5230'); ci(x-7,y-22,9,'#3e7d3a'); ci(x+7,y-24,10,'#3e7d3a'); ci(x,y-30,11,'#4c9342');},
+  bench(x,y){shadow(x,y,12); rc(x-12,y-7,24,4,'#9a6a3a'); rc(x-12,y-13,24,4,'#9a6a3a'); rc(x-10,y-7,3,7,'#555'); rc(x+7,y-7,3,7,'#555');},
+  lamp(x,y){shadow(x,y,5); rc(x-1.5,y-26,3,26,'#3a3a3a'); ci(x,y-28,4,'#ffe9a0');},
+  pigeon(x,y,e){const hop=Math.abs(Math.sin(e.ph))*3; shadow(x,y,5); ci(x,y-4-hop,4,'#9aa'); ci(x-3,y-6-hop,2.5,'#9aa'); tr(x-6,y-5-hop,x-2,y-4-hop,x-3,y-7-hop,'#778');},
+  coin(x,y){const b=Math.sin(T*4)*2; shadow(x,y,5); ci(x,y-8-b,6,'#e0a93a'); ci(x,y-8-b,4,'#f2c75a');},
+  fountain(x,y){shadow(x,y,26); rr(x-22,y-10,44,14,6,'#aebfc9'); ctx.fillStyle='#49a6df';ctx.beginPath();ctx.ellipse(x,y-8,18,7,0,0,7);ctx.fill();
+    rc(x-2,y-24,4,16,'#cdd6da'); for(let i=-2;i<=2;i++)ln(x,y-24,x+i*6,y-14-(Math.sin(T*3+i)*2),2,'#bfe6ff'); ci(x,y-26,3,'#bfe6ff');},
+  souvenir(x,y){shadow(x,y,20); rc(x-18,y-14,36,14,'#b5651d');
+    for(let i=0;i<6;i++)tr(x-18+i*6,y-14,x-15+i*6,y-26,x-12+i*6,y-14,i%2?'#e63946':'#fff');
+    ci(x-9,y-15,3,'#e9c46a'); rc(x+4,y-18,8,5,'#457b9d'); sign(x,y-30,'SOUVENIRS','#264653');},
+  foodcart(x,y){shadow(x,y,18); rr(x-16,y-16,32,14,3,'#e9c46a'); ci(x-10,y,5,'#333'); ci(x+10,y,5,'#333');
+    for(let i=0;i<5;i++)tr(x-14+i*7,y-16,x-11+i*7,y-26,x-8+i*7,y-16,i%2?'#2a9d8f':'#fff');
+    ci(x,y-19,3,'#e76f51'); sign(x,y-30,'FOOD','#bc4749');},
+  infobooth(x,y){shadow(x,y,16); rr(x-14,y-22,28,22,3,'#457b9d'); rc(x-11,y-18,22,12,'#bfe6ff');
+    ci(x,y-30,9,'#1d3557'); ctx.fillStyle='#fff';ctx.font='bold 13px serif';ctx.textAlign='center';ctx.fillText('i',x,y-26);ctx.textAlign='left';},
+  busstop(x,y){shadow(x,y,8); rc(x-1.5,y-28,3,28,'#555'); sign(x,y-26,'BUS','#e63946'); rr(x-12,y-8,24,3,2,'#888');},
+  hotel(x,y){shadow(x,y,30); rr(x-28,y-58,56,58,2,'#d9c7a3'); rc(x-28,y-62,56,6,'#9a4a3a');
+    ctx.fillStyle='#9fd3e0'; for(let r=0;r<4;r++)for(let c=0;c<5;c++)rc(x-22+c*9,y-52+r*12,6,8,'#9fd3e0');
+    rc(x-6,y-12,12,12,'#5a3a22'); sign(x,y-44,'★ HOTEL ★','#1d3557','#ffe089');},
+
+  eiffel(x,y){shadow(x,y,22); const br='#7a5a2a',top=y-118;
+    ln(x-22,y,x,top,3,br); ln(x+22,y,x,top,3,br); ln(x-13,y-55,x,top,2,br); ln(x+13,y-55,x,top,2,br);
+    ln(x-22,y,x+22,y,3,br);
+    ln(x-15,y-40,x+15,y-40,3,br); ln(x-9,y-75,x+9,y-75,2,br);
+    ctx.strokeStyle=br;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y-6,16,Math.PI,2*Math.PI);ctx.stroke();
+    ln(x,top,x,top-14,2,br); ci(x,top-15,2,br);},
+  bigben(x,y){shadow(x,y,16); rr(x-12,y-90,24,90,2,'#cdb98a'); rc(x-12,y-90,24,6,'#b59e6e');
+    rr(x-9,y-66,18,12,2,'#a98c5a'); ci(x,y-60,7,'#fff'); ci(x,y-60,7,'#333',2);
+    ctx.strokeStyle='#333';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(x,y-60,6,0,7);ctx.stroke();
+    ln(x,y-60,x,y-64,1.5,'#333'); ln(x,y-60,x+3,y-59,1.5,'#333');
+    tr(x-12,y-90,x,y-108,x+12,y-90,'#6e8b6e'); ci(x,y-110,2,'#ffe089');
+    for(let r=0;r<4;r++)rc(x-7,y-50+r*12,14,6,'#9fd3e0');},
+  colosseum(x,y){shadow(x,y,30);
+    ctx.fillStyle='#d8c79a';ctx.beginPath();ctx.ellipse(x,y-14,30,16,0,0,7);ctx.fill();
+    ctx.fillStyle='#b9a878';ctx.beginPath();ctx.ellipse(x,y-14,30,16,0,Math.PI*0.1,Math.PI*1.1);ctx.fill();
+    ctx.fillStyle='#9c8a5e';ctx.beginPath();ctx.ellipse(x,y-12,20,11,0,0,7);ctx.fill();
+    for(let i=0;i<10;i++){const a=i/10*Math.PI*2-1; if(a>Math.PI*0.05&&a<Math.PI*0.95)continue;
+      rc(x+Math.cos(a)*26-2,y-14+Math.sin(a)*13-12,4,12,'#cbbd92');}
+    ci(x-24,y-26,3,'#cbbd92');ci(x+22,y-24,3,'#cbbd92');},
+  pyramid(x,y){shadow(x,y,30); tr(x-40,y,x,y-66,x+6,y-60,'#caa24a'); tr(x-40,y,x+40,y,x+6,y-60,'#e0c574');
+    ln(x,y-66,x+6,y-60,1.5,'#a07f33'); ci(x-22,y-2,5,'#c9a86a');},
+  liberty(x,y){shadow(x,y,16); rr(x-12,y-16,24,16,2,'#8a8f86');
+    rr(x-7,y-46,14,30,4,'#5fae8e');
+    ci(x,y-52,5,'#5fae8e');
+    for(let i=-3;i<=3;i++)tr(x+i*2.2,y-56,x+i*2.2-1,y-62,x+i*2.2+1,y-56,'#5fae8e');
+    ln(x+5,y-46,x+11,y-64,3,'#5fae8e'); ci(x+11,y-66,3,'#ffd24a'); ci(x+11,y-66,5,'#ffe9a0');
+    rr(x-9,y-40,5,14,1,'#5fae8e');},
+  leaning(x,y){shadow(x,y,12); ctx.save();ctx.translate(x,y);ctx.rotate(0.12);
+    rr(-9,-70,18,70,4,'#eee'); for(let r=1;r<6;r++)ln(-9,-70+r*11,9,-70+r*11,1,'#bbb');
+    rr(-9,-78,18,8,3,'#ddd'); ctx.restore();},
+  windmill(x,y){shadow(x,y,18); tr(x-16,y,x-9,y-44,x+9,y-44,'#caa'); tr(x+16,y,x+9,y-44,x-9,y-44,'#d8bda0');
+    rc(x-9,y-44,18,4,'#7a5230'); rc(x-7,y-20,14,12,'#5a3a22'); const a=T*1.5;
+    ctx.strokeStyle='#fff';ctx.lineWidth=3; for(let i=0;i<4;i++){const aa=a+i*Math.PI/2;
+      ln(x,y-50,x+Math.cos(aa)*22,y-50+Math.sin(aa)*22,3,'#f5f5f5');}
+    ci(x,y-50,3,'#5a3a22');},
+  pagoda(x,y){shadow(x,y,16); rc(x-7,y-16,14,16,'#b5651d');
+    for(let i=0;i<3;i++){const w=20-i*5, ty=y-20-i*18;
+      tr(x-w,ty,x,ty-10,x+w,ty,'#c0392b'); rc(x-w*0.55,ty,w*1.1,5,'#9e3b2e');
+      if(i<2)rc(x-5,ty-14,10,14,'#d9a066'); }
+    ln(x,y-72,x,y-80,2,'#e8c33a'); ci(x,y-81,2,'#e8c33a');},
+  bus(x,y){shadow(x,y,18); rr(x-20,y-20,40,18,4,'#e63946');
+    rc(x-16,y-17,30,8,'#bfe6ff'); ci(x-12,y-2,5,'#222'); ci(x+12,y-2,5,'#222');
+    ci(x-12,y-2,2,'#aaa'); ci(x+12,y-2,2,'#aaa'); rc(x+16,y-14,4,6,'#ffd24a');
+    sign(x,y-26,'TOUR','#1d3557','#ffe089');},
+  tourist(x,y,e){const hop=Math.abs(Math.sin(e.ph))*2; drawPerson(x,y-hop,e.shirt,false);},
+};
+
+function hud(){
+  if(!started)return;
+  document.getElementById('obj').innerHTML='<h3>🗺️ Itinerary</h3>'+
+    objectives().map(o=>`${o.done?'✅':'⬜'} ${o.t}`).join('<br>');
+  document.getElementById('stats').innerHTML=
+    `💵 $${P.money}<br>📷 ${P.photos}<br>🎁 ${P.souv} &nbsp; 🍢 ${P.food}<br>🛂 ${P.stamp?'Stamped':'—'}`;
+  document.getElementById('album').innerHTML=`📸 Photo album: ${P.photos}/8 landmarks`;
+  let best=null,bd=2.0;
+  for(const e of ents){ if(e.gone)continue; if(!(e.landmark||e.stall||e.info||e.bus||e.hotel))continue;
+    const d=tdist(e); if(d<bd){bd=d;best=e;} }
+  const pr=document.getElementById('prompt');
+  if(best){pr.style.display='block';
+    pr.innerHTML='<kbd>E</kbd> '+(best.landmark?(photographed.has(best.kind)?'Look at '+best.landmark:'Photograph '+best.landmark):
+      best.stall==='souvenir'?'Buy a souvenir ($5)':best.stall==='food'?'Try street food ($4)':
+      best.info?'Get passport stamped':best.bus?'Ride the tour bus':best.hotel?'Visit the hotel':'Interact');}
+  else pr.style.display='none';
+  if(msgT>0)msgT-=1/60; document.getElementById('ticker').textContent=msgT>0?msg:'';
+}
+
+function startGame(){ document.getElementById('start').style.display='none'; started=true;
+  flash("Welcome to the park! Wander over to a landmark and press E to snap a photo. 📸"); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

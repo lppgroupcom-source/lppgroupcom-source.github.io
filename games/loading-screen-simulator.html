@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loading Screen Simulator: Psychological Warfare Edition</title>
+    <style>
+        * {
+            cursor: none !important; 
+        }
+        body {
+            background-color: #000000;
+            color: #ff0000;
+            font-family: 'Wingdings', 'Comic Sans MS', sans-serif; 
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        
+        #fake-cursor {
+            position: fixed;
+            width: 25px;
+            height: 25px;
+            background: lime;
+            border: 4px solid magenta;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 10000;
+            top: 0;
+            left: 0;
+            transition: all 0.8s cubic-bezier(0.1, -0.5, 0.1, 1.5); 
+        }
+
+        #game-container {
+            text-align: center;
+            padding: 50px;
+            border: 20px double #ff00ff;
+            background-color: #00ff00;
+            color: #000000;
+            position: absolute;
+            width: 550px;
+            box-shadow: 20px 20px 0px #000000;
+        }
+
+        h1 {
+            font-size: 16px;
+            text-transform: uppercase;
+            animation: invertColor 0.1s infinite;
+        }
+
+        #progress-text {
+            font-size: 96px;
+            font-weight: bold;
+            letter-spacing: -5px;
+        }
+
+        .instruction {
+            font-size: 9px;
+            color: blue;
+        }
+
+        
+        #captcha-box {
+            display: none;
+            position: fixed;
+            top: 30%;
+            left: 35%;
+            width: 300px;
+            background: white;
+            color: black;
+            border: 5px solid red;
+            padding: 20px;
+            z-index: 99999;
+            font-family: Arial, sans-serif;
+        }
+
+        @keyframes invertColor {
+            0% { filter: invert(0); }
+            50% { filter: invert(1); }
+            100% { filter: invert(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="fake-cursor"></div>
+
+    <div id="captcha-box">
+        <h3>PROVE YOU ARE A SOULLESS MACHINE</h3>
+        <p>Type the 45th digit of Pi backwards to resume nothing:</p>
+        <input type="text" id="captcha-input" style="width: 90%;">
+        <br><br>
+        <button onclick="failCaptcha()">SUBMIT</button>
+    </div>
+
+    <div id="game-container">
+        <div id="close-btn" style="position:absolute; top:0; right:10px; font-size:40px; color:red;">X</div>
+        <h1 id="status-message">PREPARING DESTRUCTION OF YOUR PATIENCE...</h1>
+        <div id="progress-text">0%</div>
+        <p id="instruction-text" class="instruction">DO NOT SMASH KEYBOARD. IT MAKES IT WORSE.</p>
+    </div>
+
+    <script>
+        let progress = 0;
+        let audioCtx = null;
+        let oscillator = null;
+        let biquadFilter = null;
+        let realMouseX = 0, realMouseY = 0;
+        let captchaActive = false;
+
+        const statusMessage = document.getElementById('status-message');
+        const progressText = document.getElementById('progress-text');
+        const instructionText = document.getElementById('instruction-text');
+        const container = document.getElementById('game-container');
+        const fakeCursor = document.getElementById('fake-cursor');
+        const captchaBox = document.getElementById('captcha-box');
+        const closeBtn = document.getElementById('close-btn');
+
+        window.addEventListener('mousemove', (e) => {
+            realMouseX = e.clientX + Math.sin(e.clientY / 10) * 40;
+            realMouseY = e.clientY + Math.cos(e.clientX / 10) * 40;
+        });
+
+        function loopCursor() {
+            fakeCursor.style.left = realMouseX + 'px';
+            fakeCursor.style.top = realMouseY + 'px';
+            requestAnimationFrame(loopCursor);
+        }
+        loopCursor();
+
+        function startUltraNoise() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                oscillator = audioCtx.createOscillator();
+                biquadFilter = audioCtx.createBiquadFilter();
+                const gainNode = audioCtx.createGain();
+
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(100, audioCtx.currentTime);
+
+                biquadFilter.type = 'peaking';
+                biquadFilter.frequency.setValueAtTime(1000, audioCtx.currentTime);
+                biquadFilter.Q.setValueAtTime(20, audioCtx.currentTime);
+
+                gainNode.gain.setValueAtTime(0.08, audioCtx.currentTime);
+
+                oscillator.connect(biquadFilter);
+                biquadFilter.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                oscillator.start();
+            }
+        }
+
+        window.addEventListener('keydown', () => {
+            startUltraNoise();
+            if (captchaActive) return;
+
+            if (oscillator && biquadFilter) {
+                oscillator.frequency.setValueAtTime(Math.random() * 500 + 50, audioCtx.currentTime);
+                biquadFilter.frequency.setValueAtTime(Math.random() * 3000 + 500, audioCtx.currentTime);
+            }
+
+            if (Math.random() < 0.01 && progress < 99) {
+                progress += 1;
+                progressText.innerText = progress + "%";
+            } else {
+                inflictPain();
+            }
+        });
+
+        function inflictPain() {
+            const painModes = [megaTeleport, systemCrashMock, openCaptcha, progressDrain];
+            painModes[Math.floor(Math.random() * painModes.length)]();
+        }
+
+        function megaTeleport() {
+            container.style.left = Math.floor(Math.random() * (window.innerWidth - 600)) + 'px';
+            container.style.top = Math.floor(Math.random() * (window.innerHeight - 400)) + 'px';
+            container.style.transform = `rotate(${Math.random() * 360}deg)`;
+        }
+
+        function systemCrashMock() {
+            document.body.style.backgroundColor = "blue";
+            document.body.innerHTML = "<h1 style='color:white;font-family:monospace;padding:50px;'>:( Your browser ran into a problem rendering this garbage. Just kidding. Pressing any key won't fix it.</h1>";
+            setTimeout(() => {
+                location.reload();
+            }, 2000);
+        }
+
+        function openCaptcha() {
+            captchaActive = true;
+            captchaBox.style.display = 'block';
+        }
+
+        function failCaptcha() {
+            captchaBox.style.display = 'none';
+            captchaActive = false;
+            progress = 0;
+            progressText.innerText = "0%";
+            statusMessage.innerText = "CAPTCHA FAILED. RESETTING TOTAL LIFETIME PROGRESS.";
+            megaTeleport();
+        }
+
+        function progressDrain() {
+            progress = Math.max(0, progress - Math.floor(Math.random() * 50));
+            progressText.innerText = progress + "%";
+            statusMessage.innerText = "DECREASING VALUES BECAUSE OF DISOBEDIENCE.";
+        }
+
+        closeBtn.addEventListener('mouseenter', () => {
+
+            setInterval(() => {
+                document.body.style.filter = document.body.style.filter === 'invert(1)' ? 'invert(0)' : 'invert(1)';
+            }, 30);
+            progress = 0;
+            progressText.innerText = "0%";
+            megaTeleport();
+        });
+
+        setInterval(() => {
+            const end = Date.now() + 150;
+            while (Date.now() < end) {  }
+        }, 1000);
+
+        window.onload = megaTeleport;
+    </script>
+</body>
+</html>

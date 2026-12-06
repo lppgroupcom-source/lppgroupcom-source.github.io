@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>School Simulator 3D</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;
+            font-family:'Trebuchet MS',system-ui,monospace;color:#fff;user-select:none;}
+  #c{display:block;width:100%;height:100%;}
+  .panel{position:fixed;text-shadow:0 2px 4px #000;pointer-events:none;}
+  #obj{top:12px;left:12px;font-size:15px;line-height:1.6;}
+  #obj h3{margin:0 0 4px;font-size:16px;color:#ffd54a;}
+  #stats{top:12px;right:12px;text-align:right;font-size:16px;line-height:1.5;}
+  #prompt{bottom:90px;left:50%;transform:translateX(-50%);font-size:20px;
+          background:rgba(0,0,0,.55);padding:8px 16px;border-radius:8px;display:none;}
+  #prompt kbd{background:#fff3;padding:1px 7px;border-radius:5px;}
+  #ticker{bottom:14px;left:50%;transform:translateX(-50%);font-size:18px;
+          color:#cfe;min-height:24px;text-align:center;max-width:80%;}
+  #bell{bottom:14px;right:14px;font-size:13px;text-align:right;color:#ffd54a;}
+  #start{position:fixed;inset:0;background:radial-gradient(#5a7fb5,#16243b);
+         display:flex;flex-direction:column;align-items:center;justify-content:center;
+         text-align:center;z-index:10;}
+  #start h1{font-size:50px;margin:0;color:#ffd54a;text-shadow:0 4px 12px #000;}
+  #start p{font-size:18px;max-width:580px;line-height:1.6;}
+  #start kbd{background:#fff2;padding:2px 8px;border-radius:5px;font-family:monospace;}
+  #start button{margin-top:18px;font-size:22px;padding:12px 30px;cursor:pointer;
+                border:none;border-radius:10px;background:#ffd54a;color:#222;font-weight:bold;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="panel" id="obj"></div>
+<div class="panel" id="stats"></div>
+<div class="panel" id="prompt"></div>
+<div class="panel" id="ticker"></div>
+<div class="panel" id="bell"></div>
+
+<div id="start">
+  <h1>🎒 SCHOOL SIMULATOR 3D</h1>
+  <p>First day at Westbrook High! Find your homeroom, grab the overdue book from
+     your locker and return it to the library, hit the books then pass the pop
+     quiz, scoff some lunch in the caf, and sink a hoop in the gym. Watch out for
+     the bully roaming the quad.</p>
+  <p><kbd>W A S D</kbd> move &nbsp; <kbd>← →</kbd> turn &nbsp;
+     <kbd>Shift</kbd> run &nbsp; <kbd>E</kbd> interact</p>
+  <button onclick="startGame()">RING THE BELL 🔔</button>
+</div>
+
+<script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+if(!ctx.roundRect){CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){
+  r=Math.min(r,Math.abs(w)/2,Math.abs(h)/2);this.moveTo(x+r,y);
+  this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);
+  this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);return this;};}
+let W,H; function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;}
+addEventListener('resize',resize);resize();
+
+const P={x:0,z:120,yaw:Math.PI, energy:100, gpa:2.0, cool:0, smarts:0,
+         hasBook:false, dead:false};
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true; if(e.code==='KeyE')tryInteract();});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+
+const W_HALF=600;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const ents=[]; const addEnt=o=>ents.push(o);
+
+let scene='campus', iEnts=[], returnPos=null;
+const room={w:140,l:200,h:90,wall:'#e8e0cf',floor:'#caa97a',title:''};
+const E=()=>scene==='campus'?ents:iEnts;
+
+addEnt({type:'build',x:0,z:-280,w:180,d:80,h:95,wall:'#c8a96a',roof:'#6e4a2a',
+   label:'WESTBROOK HIGH',lblCol:'#3a2a1a',tower:true,prompt:'Go inside the main school',
+   interact(){ enterInterior('school'); }});
+addEnt({type:'build',x:-250,z:-120,w:120,d:64,h:58,wall:'#d9b98a',roof:'#8a4a3a',
+   label:'CLASSROOMS',lblCol:'#3a2a1a',prompt:'Enter your homeroom',
+   interact(){ enterInterior('classroom'); }});
+addEnt({type:'build',x:250,z:-120,w:120,d:64,h:58,wall:'#b0c0d0',roof:'#445a73',
+   label:'LIBRARY',lblCol:'#fff',prompt:'Enter the library',
+   interact(){ enterInterior('library'); }});
+addEnt({type:'build',x:-250,z:160,w:120,d:64,h:58,wall:'#e0a85a',roof:'#8a5a2a',
+   label:'CAFETERIA',lblCol:'#3a2a1a',prompt:'Enter the cafeteria',
+   interact(){ enterInterior('cafeteria'); }});
+addEnt({type:'build',x:250,z:160,w:130,d:70,h:64,wall:'#a86a5a',roof:'#5a2a2a',
+   label:'GYM',lblCol:'#fff',prompt:'Enter the gym',
+   interact(){ enterInterior('gym'); }});
+addEnt({type:'build',x:0,z:320,w:100,d:52,h:46,wall:'#cfd6dd',roof:'#778',
+   label:'OFFICE',lblCol:'#334',prompt:'Enter the front office',
+   interact(){ enterInterior('office'); }});
+
+addEnt({x:-90,z:-30,type:'locker',size:18,prompt:'Open your locker',
+   interact(){ if(!P.hasBook){P.hasBook=true;
+       return "🔓 Found your overdue library book jammed at the back. Return it!";}
+     return "Locker's empty now. Slam it shut."; }});
+addEnt({x:-60,z:-30,type:'locker',size:18});
+addEnt({x:-120,z:-30,type:'locker',size:18});
+
+addEnt({x:40,z:30,type:'person',kind:'bully',size:20,vx:0,vz:0,danger:true,
+   prompt:'Talk to the bully (risky)',
+   interact(){ P.cool=Math.max(0,P.cool-8); P.energy-=10;
+     return "💢 The bully gives you a wedgie and takes your lunch money. -Cool."; }});
+
+const studentColors=['#d35','#3a6','#46c','#e93','#7a3','#a4c'];
+for(let i=0;i<22;i++) addEnt({x:rnd(-W_HALF,W_HALF),z:rnd(-W_HALF,W_HALF),type:'person',
+   kind:'student',size:18,vx:0,vz:0,shirt:pick(studentColors),hair:pick(['#3a2410','#000','#caa14a','#7a4a2a']),
+   prompt:'Say hey', interact(){return pick(["'Sup. You new here?","Did you do the homework? Me neither.","There's a fire drill at lunch, pass it on.","Wanna sit with us at lunch?"]);}});
+
+for(let i=0;i<3;i++) addEnt({x:rnd(-300,300),z:rnd(-200,200),type:'person',kind:'teacher',size:19,vx:0,vz:0,
+   prompt:'Greet the teacher', interact(){return pick(["'No running in the halls.'","'Quiz on Friday, study up.'","'Where's your hall pass, young scholar?'"]);}});
+
+for(let i=0;i<8;i++)  addEnt({x:rnd(-W_HALF,W_HALF),z:rnd(-W_HALF,W_HALF),type:'prop',kind:'tree',size:rnd(20,28)});
+for(let i=0;i<6;i++)  addEnt({x:rnd(-W_HALF,W_HALF),z:rnd(-W_HALF,W_HALF),type:'prop',kind:'bench',size:12});
+for(let i=0;i<6;i++)  addEnt({x:rnd(-W_HALF,W_HALF),z:rnd(-W_HALF,W_HALF),type:'prop',kind:'bin',size:11});
+for(let i=0;i<10;i++) addEnt({x:rnd(-W_HALF,W_HALF),z:rnd(-W_HALF,W_HALF),type:'prop',kind:'bush',size:rnd(8,12)});
+addEnt({x:0,z:80,type:'prop',kind:'flag',size:40});
+
+addEnt({x:160,z:120,type:'prop',kind:'hoop',size:26});
+
+const Q={homeroom:false,returnbook:false,quiz:false,lunch:false,hoop:false};
+function objectives(){return [
+  {t:'Find your homeroom', done:Q.homeroom},
+  {t:'Grab the book from your locker', done:P.hasBook||Q.returnbook},
+  {t:'Return the book to the library', done:Q.returnbook},
+  {t:`Study, then pass the pop quiz`, done:Q.quiz},
+  {t:'Eat lunch in the cafeteria', done:Q.lunch},
+  {t:'Score a hoop in the gym', done:Q.hoop},
+];}
+
+const INTERIORS={
+  school:{title:'School Lobby',w:150,l:210,h:80,wall:'#d8c9a0',floor:'#b9986a',
+    enterMsg:"Inside the lobby. Homeroom's the CLASSROOMS building out in the quad.",
+    build(a){
+      a.push({x:0,z:195,type:'prop',kind:'trophy',size:30,prompt:'Check the trophy case',
+        interact(){P.cool+=2;return "GO WOMBATS! '98 District Champs. Cool +2.";}});
+      a.push({x:-105,z:95,type:'locker',size:18});a.push({x:-75,z:95,type:'locker',size:18});
+      a.push({x:105,z:95,type:'locker',size:18});a.push({x:75,z:95,type:'locker',size:18});
+      a.push({x:-110,z:160,type:'prop',kind:'bench',size:14});a.push({x:110,z:160,type:'prop',kind:'bench',size:14});
+      a.push({x:0,z:130,type:'person',kind:'teacher',size:20,vx:0,vz:0,prompt:'Ask the hall monitor',
+        interact(){return pick(["'Pass to get to class, scholar.'","'No running indoors.'"]);}});
+    }},
+  classroom:{title:'Homeroom',w:140,l:210,h:75,wall:'#e8e0cf',floor:'#caa97a',
+    enterMsg:"Homeroom. Take a seat down front for the pop quiz.",
+    build(a){ Q.homeroom=true;
+      a.push({x:0,z:198,type:'prop',kind:'chalkboard',size:46});
+      a.push({x:0,z:178,type:'person',kind:'teacher',size:20,vx:0,vz:0,prompt:'Ask the teacher',
+        interact(){return pick(["'Eyes on your own paper.'","'Pencils ready, everyone.'"]);}});
+      for(let r=0;r<3;r++)for(let c=-1;c<=1;c++){ const seat=(r===0&&c===0);
+        a.push({x:c*52,z:75+r*42,type:'prop',kind:'desk',size:17,
+          prompt:seat?'Sit & take the pop quiz':undefined,
+          interact:seat?function(){ if(Q.quiz)return "Already aced it — teacher's pet.";
+            if(P.smarts>=2){Q.quiz=true;P.gpa=Math.min(4,P.gpa+0.8);return "📝 Pop quiz — you studied, easy A! GPA up.";}
+            return "📝 You blanked. Go study at the library first."; }:undefined });
+      }
+    }},
+  library:{title:'Library',w:150,l:210,h:78,wall:'#dfe6ee',floor:'#9a8b6a',
+    enterMsg:"Shhh — the library. Hit the books at a table.",
+    build(a){
+      for(let i=-2;i<=2;i++) a.push({x:i*55,z:198,type:'prop',kind:'bookshelf',size:36});
+      a.push({x:-120,z:130,type:'prop',kind:'bookshelf',size:36});a.push({x:120,z:130,type:'prop',kind:'bookshelf',size:36});
+      for(let r=0;r<2;r++) a.push({x:0,z:130+r*42,type:'prop',kind:'table',size:18});
+      a.push({x:0,z:80,type:'prop',kind:'table',size:18,prompt:'Study here (returns your book)',
+        interact(){let m="";if(P.hasBook){P.hasBook=false;Q.returnbook=true;m="📚 Returned the overdue book — no late fee! ";}
+          P.smarts++;return m+"Hit the books — Smarts +1.";}});
+    }},
+  cafeteria:{title:'Cafeteria',w:150,l:210,h:76,wall:'#e7d7b0',floor:'#caa97a',
+    enterMsg:"Lunch time! Grab a tray at the counter.",
+    build(a){
+      a.push({x:0,z:198,type:'prop',kind:'counter',size:38,prompt:'Get a lunch tray',
+        interact(){Q.lunch=true;P.energy=Math.min(100,P.energy+40);return "🍕 Mystery meat & a milk carton. Energy restored!";}});
+      for(let r=0;r<3;r++)for(let c=-1;c<=1;c++) a.push({x:c*58,z:70+r*44,type:'prop',kind:'table',size:19});
+      a.push({x:-58,z:70,type:'person',kind:'student',size:18,vx:0,vz:0,shirt:'#d35',hair:'#000',
+        prompt:'Sit with the cool kids', interact(){P.cool+=4;return "You scored a seat at the cool table. Cool +4.";}});
+    }},
+  gym:{title:'Gymnasium',w:160,l:220,h:85,wall:'#cdbfae',floor:'#caa066',
+    enterMsg:"The gym. Grab a ball and have a shot.",
+    build(a){
+      a.push({x:0,z:205,type:'prop',kind:'hoop',size:38,prompt:'Shoot some hoops',
+        interact(){Q.hoop=true;P.cool+=10;P.energy=Math.max(0,P.energy-4);return "🏀 Swish! Nothin' but net. Cool +10.";}});
+      a.push({x:-130,z:120,type:'prop',kind:'bench',size:14});a.push({x:130,z:120,type:'prop',kind:'bench',size:14});
+    }},
+  office:{title:'Front Office',w:130,l:190,h:72,wall:'#e2e8ef',floor:'#b0a890',
+    enterMsg:"Front office. The Principal's keeping an eye on you.",
+    build(a){
+      a.push({x:0,z:175,type:'prop',kind:'table',size:24,prompt:'Talk to the Principal',
+        interact(){return pick(["'Tuck in that shirt.'","'Detention if you're late again.'","'Welcome to Westbrook, kid.'"]);}});
+      a.push({x:0,z:160,type:'person',kind:'teacher',size:21,vx:0,vz:0});
+      a.push({x:-70,z:95,type:'prop',kind:'bench',size:14});
+    }},
+};
+function enterInterior(key){
+  const def=INTERIORS[key]; if(!def)return;
+  returnPos={x:P.x,z:P.z,yaw:P.yaw};
+  scene=key; room.w=def.w; room.l=def.l; room.h=def.h; room.wall=def.wall; room.floor=def.floor; room.title=def.title;
+  iEnts=[]; def.build(iEnts);
+  iEnts.push({x:0,z:18,type:'exit',kind:'door',size:28,prompt:'Leave — back to the quad',interact(){exitInterior();}});
+  P.x=0; P.z=44; P.yaw=0;
+  flash(def.enterMsg);
+}
+function exitInterior(){
+  if(scene==='campus')return; scene='campus';
+  if(returnPos){P.x=returnPos.x; P.z=returnPos.z; P.yaw=returnPos.yaw;}
+  flash("Back out in the quad.");
+}
+
+const CAM={x:0,y:0,z:0,yaw:0,pitch:-0.16};
+const fwdVec=yaw=>({x:Math.sin(yaw),z:Math.cos(yaw)});
+function updateCam(dt){
+  const f=fwdVec(P.yaw), tx=P.x-f.x*16, tz=P.z-f.z*16, ty=9, k=Math.min(1,9*dt);
+  CAM.x+=(tx-CAM.x)*k; CAM.z+=(tz-CAM.z)*k; CAM.y+=(ty-CAM.y)*k;
+  CAM.yaw+=(P.yaw-CAM.yaw)*k; CAM.pitch+=(-0.16-CAM.pitch)*k;
+}
+function project(wx,wy,wz){
+  let dx=wx-CAM.x,dy=wy-CAM.y,dz=wz-CAM.z;
+  const cy=Math.cos(-CAM.yaw),sy=Math.sin(-CAM.yaw);
+  let x1=dx*cy+dz*sy, z1=-dx*sy+dz*cy;
+  const cp=Math.cos(-CAM.pitch),sp=Math.sin(-CAM.pitch);
+  let y1=dy*cp-z1*sp, z2=dy*sp+z1*cp;
+  if(z2<=1) return null;
+  const f=H*0.9; return {x:W/2+x1/z2*f, y:H/2-y1/z2*f, z:z2, s:f/z2};
+}
+
+let clock=8*60+30;
+const periods=['Homeroom','Period 1','Period 2','Recess','Period 3','LUNCH','Period 4','Period 5','Home time'];
+function periodName(){ const i=Math.min(periods.length-1,Math.floor((clock-510)/45)); return periods[Math.max(0,i)]; }
+function clockStr(){ const h=Math.floor(clock/60),m=clock%60; return `${((h+11)%12)+1}:${m<10?'0':''}${m} ${h<12?'am':'pm'}`; }
+
+let last=performance.now(), started=false, msg='', msgT=0;
+function flash(t){msg=t;msgT=4;}
+function loop(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  if(started&&!P.dead) update(dt);
+  updateCam(dt); draw(); hud();
+  requestAnimationFrame(loop);
+}
+function dist(e){return Math.hypot(e.x-P.x,e.z-P.z);}
+
+function edgeDist(e){ if(e.type==='build'){
+    const dx=Math.max(Math.abs(P.x-e.x)-e.w/2,0), dz=Math.max(Math.abs(P.z-e.z)-e.d/2,0);
+    return Math.hypot(dx,dz);} return dist(e); }
+
+function update(dt){
+  clock+=dt*2.5;
+  const run=(keys.ShiftLeft||keys.ShiftRight)?1.9:1, sp=15*run;
+  if(keys.ArrowLeft)P.yaw-=2*dt; if(keys.ArrowRight)P.yaw+=2*dt;
+  const f=fwdVec(P.yaw), r={x:Math.cos(P.yaw),z:-Math.sin(P.yaw)};
+  let mx=0,mz=0;
+  if(keys.KeyW){mx+=f.x;mz+=f.z;} if(keys.KeyS){mx-=f.x;mz-=f.z;}
+  if(keys.KeyA){mx-=r.x;mz-=r.z;} if(keys.KeyD){mx+=r.x;mz+=r.z;}
+  const m=Math.hypot(mx,mz);
+  if(m>0){P.x+=mx/m*sp*dt; P.z+=mz/m*sp*dt;}
+  if(scene==='campus'){
+    P.x=Math.max(-W_HALF,Math.min(W_HALF,P.x)); P.z=Math.max(-W_HALF,Math.min(W_HALF,P.z));
+
+    for(const e of ents){ if(e.type!=='build')continue;
+      const hw=e.w/2+6, hd=e.d/2+6;
+      if(P.x>e.x-hw&&P.x<e.x+hw&&P.z>e.z-hd&&P.z<e.z+hd){
+        const l=P.x-(e.x-hw),r=(e.x+hw)-P.x,t=P.z-(e.z-hd),bo=(e.z+hd)-P.z,mn=Math.min(l,r,t,bo);
+        if(mn===l)P.x=e.x-hw; else if(mn===r)P.x=e.x+hw; else if(mn===t)P.z=e.z-hd; else P.z=e.z+hd;
+      }
+    }
+  } else {
+    P.x=Math.max(-room.w+8,Math.min(room.w-8,P.x)); P.z=Math.max(14,Math.min(room.l-8,P.z));
+  }
+
+  const bx=scene==='campus'?W_HALF:room.w-8, zlo=scene==='campus'?-W_HALF:14, zhi=scene==='campus'?W_HALF:room.l-8;
+  for(const e of E()){
+    if(e.type==='person'){
+      if(Math.random()<0.01){e.vx=rnd(-1,1);e.vz=rnd(-1,1);}
+      const spd=e.kind==='bully'?5:3;
+
+      if(e.kind==='bully' && dist(e)<160){const dx=P.x-e.x,dz=P.z-e.z,d=Math.hypot(dx,dz)||1;e.vx=dx/d;e.vz=dz/d;}
+      e.x+=(e.vx||0)*spd*dt; e.z+=(e.vz||0)*spd*dt;
+      e.x=Math.max(-bx,Math.min(bx,e.x)); e.z=Math.max(zlo,Math.min(zhi,e.z));
+      e.bob=(e.bob||0)+ (Math.abs(e.vx)+Math.abs(e.vz))*dt*6;
+    }
+    if(e.danger && dist(e)<7){ P.energy-=14*dt;
+      if(Math.random()<0.02) flash("The bully's after ya! Leg it!"); }
+  }
+  if(P.energy<100) P.energy=Math.min(100,P.energy+1.5*dt);
+  if(P.energy<=0){P.dead=true; flash("😵 You ran out of energy. Press E to head to the nurse.");}
+}
+
+function tryInteract(){
+  if(!started) return;
+  if(P.dead){P.dead=false;P.energy=100;scene='campus';P.x=0;P.z=120;flash("Nurse patched ya up. Back to it!");return;}
+  let best=null,bd=14;
+  for(const e of E()){ if(!e.interact)continue; const d=edgeDist(e); if(d<bd){bd=d;best=e;} }
+  if(best){const t=best.interact(); if(t)flash(t); checkWin();}
+}
+function checkWin(){ if(objectives().every(o=>o.done)&&!P.won){P.won=true;
+  flash("🏆 Straight A's, bell's rung — you survived your first day! Legend.");}}
+
+function draw(){ scene==='campus' ? drawCampus() : drawInterior(); }
+
+function drawActors(){
+  const draws=[];
+  for(const e of E()){
+    let bob=0; if(e.type==='person') bob=Math.abs(Math.sin(e.bob||0))*1.5;
+    const p=project(e.x,bob,e.z); if(p) draws.push({e,p});
+  }
+  const pp=project(P.x,0,P.z); if(pp) draws.push({player:true,p:pp});
+  draws.sort((a,b)=>b.p.z-a.p.z);
+  for(const d of draws){ d.player?drawPlayer(d.p):drawEnt(d.e,d.p); }
+}
+
+function drawCampus(){
+  const g=ctx.createLinearGradient(0,0,0,H*0.62);
+  g.addColorStop(0,'#5b9bd5'); g.addColorStop(1,'#bcd6ee');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H*0.62);
+  drawClouds();
+  drawGround();
+
+  const draws=[];
+  for(const e of ents){
+    if(e.type==='build'){ const p=project(e.x,0,e.z); if(p) draws.push({build:e,p}); continue; }
+    let bob=0; if(e.type==='person') bob=Math.abs(Math.sin(e.bob||0))*1.5;
+    const p=project(e.x,bob,e.z); if(p) draws.push({e,p});
+  }
+  const pp=project(P.x,0,P.z); if(pp) draws.push({player:true,p:pp});
+  draws.sort((a,b)=>b.p.z-a.p.z);
+  for(const d of draws){
+    if(d.player) drawPlayer(d.p);
+    else if(d.build) drawBuilding3D(d.build);
+    else drawEnt(d.e,d.p);
+  }
+}
+
+function drawInterior(){
+  const w=room.w, l=room.l, ch=room.h;
+  ctx.fillStyle=shade(room.wall,0.7); ctx.fillRect(0,0,W,H);
+
+  const TS=42, tiles=[];
+  for(let x=-w;x<w;x+=TS)for(let z=0;z<l;z+=TS){
+    const a=project(x,0,z),b=project(Math.min(x+TS,w),0,z),
+          c=project(Math.min(x+TS,w),0,Math.min(z+TS,l)),d=project(x,0,Math.min(z+TS,l));
+    if(a&&b&&c&&d){const ck=((Math.round(x/TS)+Math.round(z/TS))&1)===0;
+      tiles.push({pts:[a,b,c,d],d2:z*z+x*x,col:ck?shade(room.floor,1):shade(room.floor,0.85)});}
+  }
+  tiles.sort((p,q)=>q.d2-p.d2);
+  for(const t of tiles){ctx.fillStyle=t.col;ctx.beginPath();ctx.moveTo(t.pts[0].x,t.pts[0].y);
+    for(let k=1;k<4;k++)ctx.lineTo(t.pts[k].x,t.pts[k].y);ctx.closePath();ctx.fill();}
+
+  fillQuad([-w,0,0],[-w,0,l],[-w,ch,l],[-w,ch,0],shade(room.wall,0.8));
+  fillQuad([w,0,l],[w,0,0],[w,ch,0],[w,ch,l],shade(room.wall,0.88));
+  fillQuad([-w,0,l],[w,0,l],[w,ch,l],[-w,ch,l],shade(room.wall,0.95));
+
+  drawActors();
+
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(W/2-130,12,260,30);
+  ctx.fillStyle='#ffd54a';ctx.font='bold 18px Trebuchet MS';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('🏫 '+room.title,W/2,28);ctx.textBaseline='alphabetic';ctx.textAlign='start';
+}
+function drawClouds(){
+  ctx.fillStyle='rgba(255,255,255,.8)';
+  for(const c of [[W*0.2,H*0.15,40],[W*0.6,H*0.1,55],[W*0.8,H*0.2,35]]){
+    ctx.beginPath();ctx.ellipse(c[0],c[1],c[2],c[2]*0.5,0,0,7);
+    ctx.ellipse(c[0]+c[2]*0.6,c[1]+5,c[2]*0.7,c[2]*0.4,0,0,7);ctx.fill();
+  }
+}
+function drawGround(){
+  const size=100, range=12;
+  const gx=Math.round(CAM.x/size), gz=Math.round(CAM.z/size), cells=[];
+  for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
+    const cx=(gx+i)*size, cz=(gz+j)*size;
+    const a=project(cx,0,cz),b=project(cx+size,0,cz),c=project(cx+size,0,cz+size),d=project(cx,0,cz+size);
+    if(a&&b&&c&&d) cells.push({pts:[a,b,c,d],d2:Math.hypot(cx-CAM.x,cz-CAM.z),i:gx+i,j:gz+j});
+  }
+  cells.sort((p,q)=>q.d2-p.d2);
+  for(const c of cells){
+    const path=(Math.abs(c.i)<=1||Math.abs(c.j)<=1);
+    const checker=((c.i+c.j)&1)===0;
+    const fog=Math.max(0,Math.min(1,1-c.d2/2400));
+    let base= path? [180,180,180] : (checker?[96,150,72]:[86,138,66]);
+    const sky=[188,214,238];
+    const col=base.map((v,k)=>Math.round(v*fog+sky[k]*(1-fog)));
+    ctx.fillStyle=`rgb(${col[0]},${col[1]},${col[2]})`;
+    ctx.beginPath();ctx.moveTo(c.pts[0].x,c.pts[0].y);
+    for(let k=1;k<4;k++)ctx.lineTo(c.pts[k].x,c.pts[k].y);
+    ctx.closePath();ctx.fill();
+  }
+}
+
+function _el(x,y,rx,ry,c){ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(x,y,Math.max(.4,rx),Math.max(.4,ry),0,0,7);ctx.fill();}
+function _ci(x,y,r,c){_el(x,y,r,r,c);}
+function _tri(ax,ay,bx,by,cx,cy,c){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.lineTo(cx,cy);ctx.closePath();ctx.fill();}
+function _rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+function _rr(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,Math.max(.5,r));ctx.fill();}
+function _ln(x1,y1,x2,y2,w,c){ctx.strokeStyle=c;ctx.lineWidth=Math.max(.6,w);ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
+function _label(x,y,u,txt,col){ctx.fillStyle=col||'#fff';ctx.font=`bold ${Math.max(7,0.09*u)}px monospace`;
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,x,y);ctx.textBaseline='alphabetic';}
+
+function _person(x,b,u,shirt,hair,opts={}){
+  const skin=opts.skin||'#e7b58a', pants=opts.pants||'#34405a', shoe='#222';
+  _rect(x-0.12*u,b-0.42*u,0.1*u,0.42*u,pants);_rect(x+0.02*u,b-0.42*u,0.1*u,0.42*u,pants);
+  _rect(x-0.13*u,b-0.05*u,0.14*u,0.05*u,shoe);_rect(x+0.02*u,b-0.05*u,0.14*u,0.05*u,shoe);
+  _rr(x-0.16*u,b-0.8*u,0.32*u,0.4*u,0.05*u,shirt);
+  _rect(x-0.21*u,b-0.78*u,0.06*u,0.32*u,shirt);_rect(x+0.15*u,b-0.78*u,0.06*u,0.32*u,shirt);
+  _ci(x,b-0.9*u,0.1*u,skin);
+  _rr(x-0.1*u,b-1.0*u,0.2*u,0.08*u,0.04*u,hair);
+  if(opts.backpack){_rr(x+0.12*u,b-0.74*u,0.12*u,0.26*u,0.05*u,opts.backpack);}
+  if(opts.glasses){_ci(x-0.04*u,b-0.9*u,0.03*u,'#fff');_ci(x+0.04*u,b-0.9*u,0.03*u,'#fff');
+                   ctx.strokeStyle='#222';ctx.lineWidth=Math.max(1,0.012*u);
+                   ctx.strokeRect(x-0.07*u,b-0.93*u,0.06*u,0.06*u);ctx.strokeRect(x+0.01*u,b-0.93*u,0.06*u,0.06*u);}
+  if(opts.tie){_tri(x-0.02*u,b-0.78*u,x+0.02*u,b-0.78*u,x,b-0.6*u,opts.tie);}
+  if(opts.book){_rr(x-0.28*u,b-0.6*u,0.14*u,0.18*u,0.02*u,opts.book);}
+}
+
+const SPRITES={
+  student(x,b,u,e){_person(x,b,u,(e&&e.shirt)||'#3a6',(e&&e.hair)||'#3a2410',{backpack:'#c33'});},
+  teacher(x,b,u){_person(x,b,u,'#556','#5a4a3a',{glasses:true,tie:'#a33',book:'#284',skin:'#e7b58a'});},
+  bully(x,b,u){_person(x,b,u,'#444','#222',{skin:'#d9a878',pants:'#222'});
+
+    _rect(x-0.2*u,b-0.8*u,0.4*u,0.08*u,'#444');
+    _ln(x-0.06*u,b-0.92*u,x-0.02*u,b-0.9*u,0.018*u,'#222');_ln(x+0.06*u,b-0.92*u,x+0.02*u,b-0.9*u,0.018*u,'#222');},
+
+  locker(x,b,u){_rr(x-0.3*u,b-0.95*u,0.6*u,0.95*u,0.03*u,'#3f73a8');
+    _ln(x,b-0.95*u,x,b,0.02*u,'#2c5680');
+    _rect(x-0.22*u,b-0.6*u,0.04*u,0.1*u,'#1c3a5c');_rect(x+0.18*u,b-0.6*u,0.04*u,0.1*u,'#1c3a5c');
+    for(let i=0;i<3;i++){_ln(x-0.2*u,b-0.78*u+i*0.04*u,x-0.06*u,b-0.78*u+i*0.04*u,0.012*u,'#2c5680');
+                         _ln(x+0.06*u,b-0.78*u+i*0.04*u,x+0.2*u,b-0.78*u+i*0.04*u,0.012*u,'#2c5680');}},
+  tree(x,b,u){_rr(x-0.05*u,b-0.5*u,0.1*u,0.5*u,0.03*u,'#7a5a3a');
+    _ci(x-0.2*u,b-0.62*u,0.2*u,'#3e7a36');_ci(x+0.2*u,b-0.64*u,0.22*u,'#3e7a36');
+    _ci(x,b-0.78*u,0.3*u,'#4c8f42');_ci(x,b-0.95*u,0.2*u,'#4c8f42');},
+  bush(x,b,u){_ci(x-0.18*u,b-0.18*u,0.2*u,'#3e7a36');_ci(x+0.18*u,b-0.18*u,0.2*u,'#3e7a36');_ci(x,b-0.28*u,0.24*u,'#4c8f42');},
+  bench(x,b,u){_rect(x-0.4*u,b-0.28*u,0.8*u,0.08*u,'#9a6a3a');_rect(x-0.4*u,b-0.42*u,0.8*u,0.07*u,'#9a6a3a');
+    _rect(x-0.35*u,b-0.28*u,0.05*u,0.28*u,'#555');_rect(x+0.3*u,b-0.28*u,0.05*u,0.28*u,'#555');},
+  bin(x,b,u){_rr(x-0.18*u,b-0.4*u,0.36*u,0.4*u,0.04*u,'#3a7a3a');_rect(x-0.22*u,b-0.44*u,0.44*u,0.06*u,'#2c5e2c');
+    ctx.fillStyle='#fff';ctx.font=`bold ${0.18*u}px monospace`;ctx.textAlign='center';ctx.fillText('♻',x,b-0.18*u);ctx.textAlign='start';},
+  flag(x,b,u){_rect(x-0.02*u,b-1.0*u,0.04*u,1.0*u,'#bbb');
+    _rect(x+0.02*u,b-1.0*u,0.3*u,0.18*u,'#c33');_rect(x+0.02*u,b-0.94*u,0.3*u,0.06*u,'#fff');},
+  hoop(x,b,u){_rect(x-0.03*u,b-0.9*u,0.06*u,0.9*u,'#888');
+    _rect(x-0.2*u,b-1.05*u,0.4*u,0.28*u,'#fff');ctx.strokeStyle='#c33';ctx.lineWidth=Math.max(1,0.02*u);
+    ctx.strokeRect(x-0.08*u,b-0.95*u,0.16*u,0.12*u);
+    _ln(x-0.1*u,b-0.83*u,x+0.1*u,b-0.83*u,0.025*u,'#e60');
+    for(let i=-2;i<=2;i++)_ln(x+i*0.04*u,b-0.83*u,x+i*0.03*u,b-0.72*u,0.012*u,'#eee');},
+
+  door(x,b,u){_rr(x-0.3*u,b-0.98*u,0.6*u,0.98*u,0.04*u,'#7a5a3a');
+    _rect(x-0.27*u,b-0.92*u,0.54*u,0.2*u,'#2f8a3a');
+    ctx.fillStyle='#fff';ctx.font=`bold ${0.13*u}px monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('EXIT',x,b-0.82*u);ctx.textBaseline='alphabetic';
+    _ci(x+0.2*u,b-0.45*u,0.03*u,'#ffd54a');},
+  chalkboard(x,b,u){_rect(x-0.58*u,b-0.73*u,1.16*u,0.06*u,'#9a6a3a');
+    _rect(x-0.55*u,b-0.7*u,1.1*u,0.55*u,'#2f4f3f');
+    _ln(x-0.4*u,b-0.5*u,x-0.05*u,b-0.5*u,0.014*u,'rgba(255,255,255,.6)');
+    _ln(x-0.4*u,b-0.4*u,x+0.15*u,b-0.4*u,0.014*u,'rgba(255,255,255,.6)');
+    _rect(x-0.45*u,b-0.15*u,0.04*u,0.15*u,'#555');_rect(x+0.41*u,b-0.15*u,0.04*u,0.15*u,'#555');},
+  desk(x,b,u){_rect(x-0.28*u,b-0.42*u,0.5*u,0.08*u,'#caa14a');
+    _rect(x-0.26*u,b-0.42*u,0.04*u,0.42*u,'#999');_rect(x+0.16*u,b-0.42*u,0.04*u,0.42*u,'#999');
+    _rect(x+0.18*u,b-0.3*u,0.18*u,0.05*u,'#777');_rect(x+0.32*u,b-0.42*u,0.04*u,0.42*u,'#777');},
+  bookshelf(x,b,u){_rr(x-0.36*u,b-0.98*u,0.72*u,0.98*u,0.02*u,'#6e4a2a');
+    const cols=['#c33','#3a6','#46c','#e93','#a4c','#7a3','#d83'];
+    for(let r=0;r<4;r++){const yy=b-0.9*u+r*0.22*u;
+      for(let i=0;i<6;i++)_rect(x-0.3*u+i*0.1*u,yy,0.085*u,0.19*u,cols[(r*5+i)%cols.length]);}},
+  table(x,b,u){_rect(x-0.42*u,b-0.4*u,0.84*u,0.07*u,'#b08a5a');
+    _rect(x-0.38*u,b-0.4*u,0.05*u,0.4*u,'#7a5a3a');_rect(x+0.33*u,b-0.4*u,0.05*u,0.4*u,'#7a5a3a');},
+  counter(x,b,u){_rect(x-0.55*u,b-0.45*u,1.1*u,0.45*u,'#aab8c8');
+    _rect(x-0.57*u,b-0.5*u,1.14*u,0.08*u,'#8a98a8');
+    _rect(x-0.32*u,b-0.56*u,0.2*u,0.06*u,'#d55');_rect(x+0.06*u,b-0.56*u,0.2*u,0.06*u,'#5a5');},
+  trophy(x,b,u){_rect(x-0.13*u,b-0.1*u,0.26*u,0.1*u,'#8a6a3a');
+    _rect(x-0.04*u,b-0.2*u,0.08*u,0.1*u,'#caa14a');
+    _tri(x-0.18*u,b-0.5*u,x,b-0.2*u,x+0.18*u,b-0.5*u,'#e8c33a');
+    _rr(x-0.18*u,b-0.6*u,0.36*u,0.13*u,0.04*u,'#e8c33a');
+    _ln(x-0.18*u,b-0.52*u,x-0.27*u,b-0.44*u,0.03*u,'#e8c33a');_ln(x+0.18*u,b-0.52*u,x+0.27*u,b-0.44*u,0.03*u,'#e8c33a');},
+};
+
+function camDepth(pt){const p=project(pt[0],pt[1],pt[2]);return p?p.z:1e9;}
+function shade(hex,f){const n=parseInt(hex.slice(1),16),r=(n>>16)&255,g=(n>>8)&255,bl=n&255;
+  return `rgb(${Math.min(255,r*f|0)},${Math.min(255,g*f|0)},${Math.min(255,bl*f|0)})`;}
+function fillQuad(c0,c1,c2,c3,col){
+  const a=project(...c0),b=project(...c1),c=project(...c2),d=project(...c3);
+  if(!a||!b||!c||!d)return;
+  ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(a.x,a.y);
+  ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.12)';ctx.lineWidth=1;ctx.stroke();
+}
+function wallPoint(e,axis,sgn,u,v){const hw=e.w/2,hd=e.d/2;
+  return axis==='z' ? [e.x+u*hw, v*e.h, e.z+sgn*hd] : [e.x+sgn*hw, v*e.h, e.z+u*hd];}
+function facadeWall(e){const o=[];
+  if(CAM.z<e.z-e.d/2)o.push({axis:'z',sgn:-1,cx:e.x,cz:e.z-e.d/2});
+  if(CAM.z>e.z+e.d/2)o.push({axis:'z',sgn:1, cx:e.x,cz:e.z+e.d/2});
+  if(CAM.x<e.x-e.w/2)o.push({axis:'x',sgn:-1,cx:e.x-e.w/2,cz:e.z});
+  if(CAM.x>e.x+e.w/2)o.push({axis:'x',sgn:1, cx:e.x+e.w/2,cz:e.z});
+  o.sort((a,b)=>Math.hypot(a.cx-CAM.x,a.cz-CAM.z)-Math.hypot(b.cx-CAM.x,b.cz-CAM.z));
+  return o[0];}
+function featRect(e,wf,u,v,wWorld,hWorld,col){
+  const p=project(...wallPoint(e,wf.axis,wf.sgn,u,v)); if(!p)return;
+  ctx.fillStyle=col;ctx.fillRect(p.x-p.s*wWorld/2,p.y-p.s*hWorld,p.s*wWorld,p.s*hWorld);}
+function drawBuilding3D(e){
+  const hw=e.w/2,hd=e.d/2,h=e.h;
+  const A=[e.x-hw,0,e.z-hd],B=[e.x+hw,0,e.z-hd],C=[e.x+hw,0,e.z+hd],D=[e.x-hw,0,e.z+hd];
+  const A2=[A[0],h,A[2]],B2=[B[0],h,B[2]],C2=[C[0],h,C[2]],D2=[D[0],h,D[2]];
+
+  const faces=[];
+  if(CAM.z<e.z-hd)faces.push({q:[A,B,B2,A2],c:shade(e.wall,0.82),d:camDepth([e.x,h/2,e.z-hd])});
+  if(CAM.z>e.z+hd)faces.push({q:[C,D,D2,C2],c:shade(e.wall,1.0), d:camDepth([e.x,h/2,e.z+hd])});
+  if(CAM.x>e.x+hw)faces.push({q:[B,C,C2,B2],c:shade(e.wall,0.9), d:camDepth([e.x+hw,h/2,e.z])});
+  if(CAM.x<e.x-hw)faces.push({q:[D,A,A2,D2],c:shade(e.wall,0.7), d:camDepth([e.x-hw,h/2,e.z])});
+  faces.sort((a,b)=>b.d-a.d);
+  for(const f of faces)fillQuad(f.q[0],f.q[1],f.q[2],f.q[3],f.c);
+  fillQuad(A2,B2,C2,D2,e.roof);
+
+  const wf=facadeWall(e); if(!wf)return;
+  for(const u of [-0.62,-0.22,0.22,0.62]) for(const v of [0.5,0.78]) featRect(e,wf,u,v,7,9,'#bfe3ee');
+  featRect(e,wf,0,0,14,h*0.34,'#5a3a22');
+  const lp=project(...wallPoint(e,wf.axis,wf.sgn,0,0.9));
+  if(lp){ctx.fillStyle=e.lblCol;ctx.font=`bold ${Math.max(8,lp.s*7)}px monospace`;
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e.label,lp.x,lp.y);ctx.textBaseline='alphabetic';}
+
+  if(e.tower){const tp=project(e.x,h,e.z); if(tp){const s=tp.s;
+    _rect(tp.x-12*s,tp.y-40*s,24*s,40*s,shade(e.wall,0.95));
+    _tri(tp.x-15*s,tp.y-40*s,tp.x,tp.y-58*s,tp.x+15*s,tp.y-40*s,e.roof);
+    _ci(tp.x,tp.y-26*s,7*s,'#fff');
+    _ln(tp.x,tp.y-26*s,tp.x,tp.y-31*s,1.4*s,'#222');_ln(tp.x,tp.y-26*s,tp.x+4*s,tp.y-24*s,1.4*s,'#222');}}
+}
+
+function drawEnt(e,p){
+  const u=Math.max(12,e.size*p.s*0.9);
+  ctx.globalAlpha=0.22;ctx.fillStyle='#000';
+  ctx.beginPath();ctx.ellipse(p.x,p.y,u*0.32,u*0.1,0,0,7);ctx.fill();ctx.globalAlpha=1;
+  const fn=SPRITES[e.kind]||SPRITES[e.type]; if(fn) fn(p.x,p.y,u,e); else _rr(p.x-u*0.3,p.y-u*0.7,u*0.6,u*0.7,4,'#c33');
+}
+function drawPlayer(p){
+  const u=Math.max(18,16*p.s*0.95);
+  ctx.globalAlpha=0.3;ctx.fillStyle='#000';
+  ctx.beginPath();ctx.ellipse(p.x,p.y,u*0.28,u*0.1,0,0,7);ctx.fill();ctx.globalAlpha=1;
+  _person(p.x,p.y,u,'#2e7d32','#3a2410',{backpack:'#1565c0',skin:'#e7b58a'});
+}
+
+function hud(){
+  if(!started) return;
+  document.getElementById('obj').innerHTML='<h3>📋 To-Do</h3>'+
+    objectives().map(x=>`${x.done?'✅':'⬜'} ${x.t}`).join('<br>');
+  document.getElementById('stats').innerHTML=
+    `📚 GPA ${P.gpa.toFixed(1)}<br>⚡ ${Math.max(0,P.energy|0)}%<br>🧠 Smarts ${P.smarts}<br>😎 Cool ${P.cool}`;
+  document.getElementById('bell').innerHTML=`🔔 ${periodName()}<br>${clockStr()}`;
+
+  let best=null,bd=14;
+  for(const e of E()){ if(!e.prompt)continue; const d=edgeDist(e); if(d<bd){bd=d;best=e;} }
+  const pr=document.getElementById('prompt');
+  if(P.dead){pr.style.display='block';pr.textContent='😵 Press E to visit the nurse';}
+  else if(best){pr.style.display='block';pr.innerHTML=`<kbd>E</kbd> ${best.prompt}`;}
+  else pr.style.display='none';
+
+  if(msgT>0)msgT-=1/60;
+  document.getElementById('ticker').textContent=msgT>0?msg:'';
+}
+
+function startGame(){
+  document.getElementById('start').style.display='none';
+  started=true; flash("The bell rings. Off to class! Homeroom's the building on your left.");
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

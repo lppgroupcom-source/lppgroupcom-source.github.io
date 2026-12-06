@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Russia Simulator 3D</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;
+            font-family:'Trebuchet MS',system-ui,monospace;color:#fff;user-select:none;}
+  #c{display:block;width:100%;height:100%;}
+  .panel{position:fixed;text-shadow:0 2px 4px #000;pointer-events:none;}
+  #obj{top:12px;left:12px;font-size:15px;line-height:1.6;}
+  #obj h3{margin:0 0 4px;font-size:16px;color:#ffd54a;}
+  #stats{top:12px;right:160px;text-align:right;font-size:16px;line-height:1.5;}
+  #prompt{bottom:84px;left:50%;transform:translateX(-50%);font-size:20px;
+          background:rgba(0,0,0,.55);padding:8px 16px;border-radius:8px;display:none;}
+  #prompt kbd{background:#fff3;padding:1px 7px;border-radius:5px;}
+  #ticker{bottom:14px;left:50%;transform:translateX(-50%);font-size:18px;
+          color:#dde;min-height:24px;text-align:center;max-width:70%;}
+  #mini{position:fixed;top:10px;right:10px;border:2px solid #fff6;border-radius:6px;background:#0008;}
+  #start{position:fixed;inset:0;background:linear-gradient(#1b2a44,#0a1322);
+         display:flex;flex-direction:column;align-items:center;justify-content:center;
+         text-align:center;z-index:10;}
+  #start h1{font-size:48px;margin:0;color:#ffd54a;text-shadow:0 4px 12px #000;}
+  #start p{font-size:18px;max-width:600px;line-height:1.6;}
+  #start kbd{background:#fff2;padding:2px 8px;border-radius:5px;font-family:monospace;}
+  #start button{margin-top:18px;font-size:22px;padding:12px 30px;cursor:pointer;
+                border:none;border-radius:10px;background:#d33;color:#fff;font-weight:bold;}
+  #flag{font-size:40px;letter-spacing:6px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="mini" width="150" height="150"></canvas>
+<div class="panel" id="obj"></div>
+<div class="panel" id="stats"></div>
+<div class="panel" id="prompt"></div>
+<div class="panel" id="ticker"></div>
+
+<div id="start">
+  <div id="flag">⬜🟦🟥</div>
+  <h1>RUSSIA SIMULATOR 3D</h1>
+  <p>Privet! A snowy day in the old town. Wander the streets in first person,
+     collect matryoshka dolls, grab some pelmeni &amp; black bread, warm yourself
+     at a samovar before you freeze, say privet to a brown bear, and find your
+     way to Red Square by the Kremlin walls.</p>
+  <p><kbd>W A S D</kbd> move &nbsp; <kbd>← →</kbd> or <kbd>mouse</kbd> look (click to lock) &nbsp;
+     <kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> throw snowball &nbsp; <kbd>E</kbd> interact</p>
+  <button onclick="startGame()">НА УЛИЦУ! (HIT THE STREETS)</button>
+</div>
+
+<script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+let W,H; function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;}
+addEventListener('resize',resize); resize();
+const mini=document.getElementById('mini'), mctx=mini.getContext('2d');
+
+const MW=24, MH=24;
+const grid=[]; for(let y=0;y<MH;y++){grid.push(new Array(MW).fill(0));}
+function setBlock(x,y,w,h,t){for(let i=y;i<y+h;i++)for(let j=x;j<x+w;j++) if(grid[i]&&grid[i][j]!==undefined) grid[i][j]=t;}
+
+for(let i=0;i<MH;i++){grid[i][0]=1;grid[i][MW-1]=1;} for(let j=0;j<MW;j++){grid[0][j]=1;grid[MH-1][j]=1;}
+
+setBlock(3,3,3,3,3); setBlock(8,3,3,2,4); setBlock(16,3,4,3,5);
+setBlock(3,8,2,3,5); setBlock(7,8,3,2,3); setBlock(16,8,3,2,4);
+setBlock(3,15,3,4,4); setBlock(8,16,3,3,5); setBlock(15,16,4,3,3);
+
+setBlock(18,11,4,5,2);
+const SQUARE={x:15.5,y:13.5};
+const wallCol={1:'#caa14a',2:'#9e3b2e',3:'#3e6e52',4:'#3a5a8a',5:'#d8d2c4'};
+function cell(x,y){ if(x<0||y<0||x>=MW||y>=MH) return 1; return grid[y|0][x|0]; }
+
+const P={x:2.5,y:2.5,a:0.6, warm:100, dolls:0, food:0, dead:false,
+         rubles:0, hat:false, wolvesScared:0, bob:0, bobPh:0, pitch:0, throwCd:0};
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;
+  if(e.code==='KeyE')interact();
+  if(e.code==='Space'){e.preventDefault();throwSnowball();}});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+
+cv.addEventListener('click',()=>{ if(started&&!P.dead) cv.requestPointerLock(); });
+addEventListener('mousemove',e=>{ if(document.pointerLockElement!==cv)return;
+  P.a+=e.movementX*0.0025;
+  P.pitch=Math.max(-H*0.25,Math.min(H*0.25,P.pitch-e.movementY*0.8)); });
+
+function makeSprite(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d'); fn(g,w,h); return c;}
+const SP={};
+SP.matryoshka=makeSprite(64,96,(g,w,h)=>{const cx=w/2;
+  g.fillStyle='#c0392b';g.beginPath();g.ellipse(cx,h*0.66,22,30,0,0,7);g.fill();
+  g.fillStyle='#f2d6b3';g.beginPath();g.ellipse(cx,h*0.34,15,17,0,0,7);g.fill();
+  g.fillStyle='#c0392b';g.beginPath();g.arc(cx,h*0.3,16,Math.PI,2*Math.PI);g.fill();
+  g.fillStyle='#e8c33a';g.beginPath();g.arc(cx,h*0.7,8,0,7);g.fill();
+  g.fillStyle='#222';g.beginPath();g.arc(cx-5,h*0.36,2,0,7);g.arc(cx+5,h*0.36,2,0,7);g.fill();
+  g.strokeStyle='#a33';g.lineWidth=2;g.beginPath();g.arc(cx,h*0.4,4,0,Math.PI);g.stroke();});
+SP.vodka=makeSprite(48,90,(g,w,h)=>{const cx=w/2;
+  g.fillStyle='#cfe6ee';g.fillRect(cx-9,h*0.35,18,h*0.55);
+  g.fillRect(cx-4,h*0.2,8,h*0.18);
+  g.fillStyle='#c33';g.fillRect(cx-5,h*0.16,10,8);
+  g.fillStyle='#fff';g.fillRect(cx-9,h*0.55,18,18);
+  g.fillStyle='#333';g.font='8px monospace';g.textAlign='center';g.fillText('ВОДКА',cx,h*0.55+12);});
+SP.pelmeni=makeSprite(64,48,(g,w,h)=>{g.fillStyle='#b9c0c8';g.beginPath();g.ellipse(w/2,h*0.7,26,12,0,0,7);g.fill();
+  g.fillStyle='#f3ead5';for(const dx of[-12,0,12]){g.beginPath();g.arc(w/2+dx,h*0.62,8,Math.PI,2*Math.PI);g.fill();}});
+SP.bread=makeSprite(64,48,(g,w,h)=>{g.fillStyle='#7a4a22';g.beginPath();g.ellipse(w/2,h*0.65,26,15,0,0,7);g.fill();
+  g.strokeStyle='#5a3416';g.lineWidth=2;for(const dx of[-10,0,10]){g.beginPath();g.moveTo(w/2+dx,h*0.5);g.lineTo(w/2+dx,h*0.8);g.stroke();}});
+SP.samovar=makeSprite(64,96,(g,w,h)=>{const cx=w/2;
+  g.fillStyle='#e0a93a';g.beginPath();g.ellipse(cx,h*0.6,20,26,0,0,7);g.fill();
+  g.fillStyle='#caa14a';g.fillRect(cx-10,h*0.28,20,12);
+  g.fillStyle='#caa14a';g.fillRect(cx-4,h*0.2,8,10);
+  g.fillStyle='#e0a93a';g.fillRect(cx+16,h*0.55,10,5);
+  g.fillStyle='#ff7a18';g.beginPath();g.ellipse(cx,h*0.9,12,6,0,0,7);g.fill();
+  g.fillStyle='#ffd24a';g.beginPath();g.ellipse(cx,h*0.9,6,3,0,0,7);g.fill();});
+SP.bear=makeSprite(80,96,(g,w,h)=>{const cx=w/2;g.fillStyle='#6e4a2a';
+  g.beginPath();g.ellipse(cx,h*0.62,26,30,0,0,7);g.fill();
+  g.beginPath();g.arc(cx,h*0.3,18,0,7);g.fill();
+  g.beginPath();g.arc(cx-14,h*0.2,7,0,7);g.arc(cx+14,h*0.2,7,0,7);g.fill();
+  g.fillStyle='#caa07a';g.beginPath();g.ellipse(cx,h*0.36,9,7,0,0,7);g.fill();
+  g.fillStyle='#222';g.beginPath();g.arc(cx-7,h*0.27,2.5,0,7);g.arc(cx+7,h*0.27,2.5,0,7);g.arc(cx,h*0.34,3,0,7);g.fill();});
+SP.babushka=makeSprite(56,96,(g,w,h)=>{const cx=w/2;
+  g.fillStyle='#5566aa';g.beginPath();g.ellipse(cx,h*0.7,18,26,0,0,7);g.fill();
+  g.fillStyle='#f2d6b3';g.beginPath();g.arc(cx,h*0.36,12,0,7);g.fill();
+  g.fillStyle='#cc4466';g.beginPath();g.arc(cx,h*0.3,14,Math.PI,2*Math.PI);g.fill();
+  g.fillStyle='#cc4466';g.beginPath();g.moveTo(cx-14,h*0.32);g.lineTo(cx,h*0.5);g.lineTo(cx+14,h*0.32);g.fill();
+  g.fillStyle='#222';g.beginPath();g.arc(cx-4,h*0.37,1.6,0,7);g.arc(cx+4,h*0.37,1.6,0,7);g.fill();});
+SP.guard=makeSprite(56,100,(g,w,h)=>{const cx=w/2;
+  g.fillStyle='#3a4a3a';g.fillRect(cx-13,h*0.4,26,h*0.5);
+  g.fillStyle='#f2d6b3';g.beginPath();g.arc(cx,h*0.32,11,0,7);g.fill();
+  g.fillStyle='#888';g.fillRect(cx-13,h*0.18,26,14);
+  g.fillStyle='#777';g.fillRect(cx-13,h*0.15,26,6);
+  g.fillStyle='#c33';g.beginPath();g.arc(cx,h*0.2,3,0,7);g.fill();});
+SP.dome=makeSprite(64,140,(g,w,h)=>{const cx=w/2;
+  g.fillStyle='#d8d2c4';g.fillRect(cx-14,h*0.45,28,h*0.55);
+  g.fillStyle='#c0392b';g.beginPath();
+  g.moveTo(cx-16,h*0.45);g.bezierCurveTo(cx-22,h*0.28,cx-10,h*0.2,cx,h*0.16);
+  g.bezierCurveTo(cx+10,h*0.2,cx+22,h*0.28,cx+16,h*0.45);g.closePath();g.fill();
+  g.fillStyle='#e8c33a';g.fillRect(cx-2,h*0.06,4,h*0.12);
+  g.beginPath();g.moveTo(cx,h*0.02);g.lineTo(cx-4,h*0.08);g.lineTo(cx+4,h*0.08);g.fill();
+  g.strokeStyle='#7a2a20';g.lineWidth=2;
+  for(let i=-2;i<=2;i++){g.beginPath();g.moveTo(cx+i*5,h*0.2);g.lineTo(cx+i*5+3,h*0.43);g.stroke();}});
+SP.wolf=makeSprite(96,72,(g,w,h)=>{const c='#7a7e86';g.fillStyle=c;
+  g.beginPath();g.ellipse(w*0.5,h*0.6,30,16,0,0,7);g.fill();
+  for(const dx of[-20,-8,8,20])g.fillRect(w*0.5+dx,h*0.65,5,h*0.3);
+  g.beginPath();g.arc(w*0.18,h*0.45,12,0,7);g.fill();
+  g.beginPath();g.moveTo(w*0.1,h*0.36);g.lineTo(w*0.05,h*0.18);g.lineTo(w*0.16,h*0.32);g.fill();
+  g.fillStyle='#54585e';g.beginPath();g.ellipse(w*0.08,h*0.5,7,4,0,0,7);g.fill();
+  g.fillStyle='#ffd24a';g.beginPath();g.arc(w*0.16,h*0.42,2.2,0,7);g.fill();
+  g.fillStyle=c;g.beginPath();g.moveTo(w*0.8,h*0.55);g.lineTo(w*0.98,h*0.4);g.lineTo(w*0.84,h*0.7);g.fill();});
+SP.coin=makeSprite(40,40,(g,w,h)=>{g.fillStyle='#e0a93a';g.beginPath();g.arc(w/2,h/2,15,0,7);g.fill();
+  g.fillStyle='#f2c75a';g.beginPath();g.arc(w/2,h/2,11,0,7);g.fill();
+  g.fillStyle='#7a5a1a';g.font='bold 16px serif';g.textAlign='center';g.textBaseline='middle';g.fillText('₽',w/2,h/2+1);});
+SP.stall=makeSprite(96,96,(g,w,h)=>{g.fillStyle='#7a5a3a';g.fillRect(w*0.15,h*0.5,6,h*0.5);g.fillRect(w*0.8,h*0.5,6,h*0.5);
+  for(let i=0;i<6;i++){g.fillStyle=i%2?'#c33':'#fff';g.fillRect(w*0.12+i*w*0.13,h*0.34,w*0.13,h*0.16);}
+  g.fillStyle='#9a6a3a';g.fillRect(w*0.15,h*0.5,w*0.7,h*0.12);
+  g.fillStyle='#caa14a';g.beginPath();g.arc(w*0.35,h*0.48,6,0,7);g.fill();
+  g.fillStyle='#888';g.fillRect(w*0.55,h*0.42,16,10);});
+SP.lantern=makeSprite(40,110,(g,w,h)=>{g.fillStyle='#3a3a3a';g.fillRect(w/2-3,h*0.2,6,h*0.8);
+  g.fillStyle='#222';g.fillRect(w/2-9,h*0.1,18,h*0.16);
+  g.fillStyle='#ffe9a0';g.fillRect(w/2-6,h*0.12,12,h*0.12);
+  g.fillStyle='#222';g.fillRect(w/2-11,h*0.07,22,4);});
+SP.snowball=makeSprite(24,24,(g,w,h)=>{g.fillStyle='#fff';g.beginPath();g.arc(w/2,h/2,9,0,7);g.fill();
+  g.fillStyle='#dde8f0';g.beginPath();g.arc(w/2+2,h/2+2,5,0,7);g.fill();});
+
+const sprites=[];
+function addSp(x,y,key,o={}){sprites.push(Object.assign({x:x+0.5,y:y+0.5,key,scale:1,h:0},o));}
+
+[[6,2],[13,5],[2,12],[10,11],[19,4],[5,18],[21,18],[12,20]].forEach(c=>addSp(c[0],c[1],'matryoshka',{item:'doll',scale:0.55}));
+
+[[4,6],[9,13],[14,9],[20,9]].forEach(c=>addSp(c[0],c[1],'pelmeni',{item:'pelmeni',scale:0.4}));
+[[7,19],[17,6],[11,2]].forEach(c=>addSp(c[0],c[1],'bread',{item:'bread',scale:0.4}));
+
+[[2,20],[22,2],[14,17]].forEach(c=>addSp(c[0],c[1],'vodka',{item:'vodka',scale:0.55}));
+
+addSp(5,5,'samovar',{heat:true,scale:0.7}); addSp(18,18,'samovar',{heat:true,scale:0.7});
+
+addSp(11,8,'bear',{npc:'bear',scale:0.9}); addSp(8,11,'babushka',{npc:'babushka',scale:0.8});
+addSp(16,13,'guard',{npc:'guard',scale:0.85}); addSp(20,12,'guard',{npc:'guard',scale:0.85});
+
+[[16,11],[16,15],[14,13]].forEach(c=>addSp(c[0],c[1],'dome',{landmark:true,scale:1.7}));
+
+[[3,2],[12,3],[6,9],[15,8],[2,16],[10,15],[18,9],[21,20],[9,21]].forEach(c=>addSp(c[0],c[1],'coin',{item:'coin',scale:0.3}));
+
+addSp(13,10,'stall',{stall:true,scale:1.0});
+
+[[6,6],[12,12],[18,6],[6,17],[20,16],[11,18]].forEach(c=>addSp(c[0],c[1],'lantern',{scale:1.1}));
+
+[[4,4],[20,3],[3,20],[21,21],[12,16]].forEach(c=>addSp(c[0],c[1],'wolf',{wolf:true,scale:0.7,hidden:true}));
+
+const proj=[];
+let tod=0.30;
+const dayF=()=>Math.max(0,Math.sin(tod*Math.PI*2-Math.PI/2)*0.5+0.5);
+const isNight=()=>dayF()<0.35;
+
+const Q={warm:false,square:false,bear:false};
+function objectives(){return[
+  {t:`Collect matryoshka dolls (${P.dolls}/6)`, done:P.dolls>=6},
+  {t:`Eat 3 bites of food (${P.food}/3)`, done:P.food>=3},
+  {t:'Warm up at a samovar', done:Q.warm},
+  {t:'Say privet to the bear', done:Q.bear},
+  {t:'Find Red Square by the Kremlin', done:Q.square},
+  {t:'Buy an ushanka at the market', done:P.hat},
+  {t:`Scare off 3 wolves at night (${P.wolvesScared}/3)`, done:P.wolvesScared>=3},
+];}
+
+let last=performance.now(), started=false, msg='', msgT=0;
+function flash(t){msg=t;msgT=4;}
+function throwSnowball(){ if(!started||P.dead||P.throwCd>0)return; P.throwCd=0.35;
+  proj.push({x:P.x,y:P.y,dx:Math.cos(P.a),dy:Math.sin(P.a),life:1.4}); }
+const zbuf=new Float32Array(8192);
+function loop(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  if(started&&!P.dead) update(dt);
+  render(); hud(); minimap();
+  requestAnimationFrame(loop);
+}
+function spDist(s){return Math.hypot(s.x-P.x,s.y-P.y);}
+
+function update(dt){
+  tod=(tod+dt*0.012)%1;
+  if(P.throwCd>0)P.throwCd-=dt;
+  const run=(keys.ShiftLeft||keys.ShiftRight)?1.8:1, sp=2.8*run, rot=2.4;
+  if(keys.ArrowLeft)P.a-=rot*dt; if(keys.ArrowRight)P.a+=rot*dt;
+  const dx=Math.cos(P.a), dy=Math.sin(P.a);
+  let mx=0,my=0;
+  if(keys.KeyW){mx+=dx;my+=dy;} if(keys.KeyS){mx-=dx;my-=dy;}
+  if(keys.KeyA){mx+=dy;my-=dx;} if(keys.KeyD){mx-=dy;my+=dx;}
+  const ml=Math.hypot(mx,my), moving=ml>0;
+  if(moving){mx/=ml;my/=ml; const nx=P.x+mx*sp*dt, ny=P.y+my*sp*dt;
+    if(cell(nx,P.y)===0)P.x=nx; if(cell(P.x,ny)===0)P.y=ny; }
+
+  if(moving){P.bobPh+=dt*9*run; P.bob=Math.sin(P.bobPh)*H*0.006;} else P.bob*=(1-4*dt);
+  P.pitch*=(1-2*dt);
+
+  const night=isNight();
+  P.warm-= (night?3.2:2.0) * (P.hat?0.6:1) * dt;
+  for(const s of sprites){ if(s.gone)continue; const d=spDist(s);
+    if(s.heat && d<1.8){ P.warm=Math.min(100,P.warm+18*dt);
+      if(!Q.warm){Q.warm=true;flash("Ahh, the samovar's warm. Lovely.");} }
+    if(s.item && d<0.6){ collect(s); }
+  }
+
+  for(const s of sprites){ if(!s.wolf||s.scared)continue;
+    s.hidden=!night;
+    if(!night)continue;
+    let nearFire=false;
+    for(const h of sprites){ if(h.heat&&!h.gone&&Math.hypot(h.x-s.x,h.y-s.y)<2.2)nearFire=true; }
+    const d=spDist(s), ang=Math.atan2(P.y-s.y,P.x-s.x), spd=1.7;
+    const dir = nearFire? ang+Math.PI : ang;
+    const nx=s.x+Math.cos(dir)*spd*dt, ny=s.y+Math.sin(dir)*spd*dt;
+    if(cell(nx,s.y)===0)s.x=nx; if(cell(s.x,ny)===0)s.y=ny;
+    if(d<0.9 && !nearFire){ P.warm-=14*dt;
+      if(Math.random()<0.03)flash("🐺 A wolf's on you! Throw a snowball (Space) or get to a fire!"); }
+  }
+
+  for(let i=proj.length-1;i>=0;i--){ const p=proj[i];
+    p.x+=p.dx*9*dt; p.y+=p.dy*9*dt; p.life-=dt;
+    let dead=p.life<=0 || cell(p.x,p.y)!==0;
+    if(!dead) for(const s of sprites){ if(s.wolf&&!s.scared&&!s.hidden&&Math.hypot(s.x-p.x,s.y-p.y)<0.6){
+      s.scared=true; s.hidden=true; P.wolvesScared++; dead=true;
+      flash("🎯 Direct hit! The wolf yelps and bolts. ("+P.wolvesScared+"/3)"); checkWin(); break; } }
+    if(dead)proj.splice(i,1);
+  }
+
+  if(P.warm<=0){P.dead=true; flash("🥶 You froze solid! Press E to thaw out.");}
+
+  if(!Q.square && Math.hypot(P.x-SQUARE.x,P.y-SQUARE.y)<2.2){Q.square=true;
+    flash("🟥 Red Square! The Kremlin towers above you. Velikolepno!"); checkWin();}
+}
+function collect(s){ s.gone=true;
+  if(s.item==='doll'){P.dolls++; flash("🪆 A matryoshka for the collection! ("+P.dolls+"/6)");}
+  else if(s.item==='vodka'){P.warm=Math.min(100,P.warm+30); flash("🥃 Na zdorovie! That warms the bones.");}
+  else if(s.item==='pelmeni'){P.food++; flash("🥟 Pelmeni — delicious. ("+P.food+"/3)");}
+  else if(s.item==='bread'){P.food++; flash("🍞 Black bread, hearty stuff. ("+P.food+"/3)");}
+  else if(s.item==='coin'){P.rubles++; flash("🪙 Picked up a ruble. ("+P.rubles+"₽)");}
+  checkWin();
+}
+function interact(){
+  if(!started)return;
+  if(P.dead){P.dead=false;P.warm=100;P.x=2.5;P.y=2.5;flash("Thawed out by the fire. Be careful out there!");return;}
+  let best=null,bd=1.8;
+  for(const s of sprites){ if(s.gone||!(s.npc||s.landmark||s.stall))continue; const d=spDist(s); if(d<bd){bd=d;best=s;} }
+  if(!best)return;
+  if(best.stall){ if(P.hat){flash("👌 You've already got your ushanka on, tovarishch.");}
+    else if(P.rubles>=5){P.rubles-=5;P.hat=true;flash("🧢 Bought a warm ushanka (-5₽). The cold bites half as hard now!");}
+    else flash("🪙 An ushanka's 5₽ — you've only got "+P.rubles+"₽. Find more rubles."); checkWin(); return; }
+  if(best.npc==='bear'){ Q.bear=true; flash("🐻 The bear sniffs you, grunts, ambles off. You lived! Privet, bear."); }
+  else if(best.npc==='babushka'){ P.warm=Math.min(100,P.warm+10); flash("👵 Babushka tuts and hands you hot tea. Warmth +10."); }
+  else if(best.npc==='guard'){ flash("💂 The guard stares dead ahead. 'Documents?' ... 'Prohodite.'"); }
+  else if(best.landmark){ Q.square=true; flash("⛪ The painted domes of the Kremlin. Krasivo!"); }
+  checkWin();
+}
+function checkWin(){ if(objectives().every(o=>o.done)&&!P.won){P.won=true;
+  flash("🏆 ПОЗДРАВЛЯЮ! You've seen the whole town. A true tovarishch!");}}
+
+function render(){
+  const df=dayF(), bri=0.32+0.68*df;
+  const horizon=H/2+P.pitch+P.bob;
+  const mix=(a,b)=>`rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*df)).join(',')})`;
+
+  let g=ctx.createLinearGradient(0,0,0,Math.max(1,horizon));
+  g.addColorStop(0,mix([11,19,48],[138,155,176])); g.addColorStop(1,mix([27,37,64],[205,214,224]));
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,horizon);
+
+  g=ctx.createLinearGradient(0,horizon,0,H);
+  g.addColorStop(0,mix([35,44,58],[216,221,227])); g.addColorStop(1,mix([47,59,77],[243,246,250]));
+  ctx.fillStyle=g;ctx.fillRect(0,horizon,W,H-horizon);
+
+  const cyc=tod*Math.PI*2, sunx=W*0.5+Math.cos(cyc)*W*0.42, suny=horizon-Math.sin(cyc)*H*0.45;
+  ctx.globalAlpha=.9;ctx.fillStyle=df>0.4?'#fff3b0':'#e8eeff';
+  ctx.beginPath();ctx.arc(sunx,suny,df>0.4?30:18,0,7);ctx.fill();ctx.globalAlpha=1;
+
+  const dx=Math.cos(P.a), dy=Math.sin(P.a);
+  const planeX=-dy*0.66, planeY=dx*0.66;
+  const STEP=2;
+  for(let x=0;x<W;x+=STEP){
+    const camX=2*x/W-1;
+    const rx=dx+planeX*camX, ry=dy+planeY*camX;
+    let mapX=P.x|0, mapY=P.y|0;
+    const ddx=Math.abs(1/rx), ddy=Math.abs(1/ry);
+    let stepX,stepY,sideX,sideY;
+    if(rx<0){stepX=-1;sideX=(P.x-mapX)*ddx;}else{stepX=1;sideX=(mapX+1-P.x)*ddx;}
+    if(ry<0){stepY=-1;sideY=(P.y-mapY)*ddy;}else{stepY=1;sideY=(mapY+1-P.y)*ddy;}
+    let hit=0,side=0,t=1;
+    while(hit===0 && t<40){
+      if(sideX<sideY){sideX+=ddx;mapX+=stepX;side=0;}else{sideY+=ddy;mapY+=stepY;side=1;}
+      t=cell(mapX,mapY); if(t!==0)hit=1;
+    }
+    let dist=side===0 ? (sideX-ddx) : (sideY-ddy);
+    if(dist<0.01)dist=0.01;
+    for(let s=0;s<STEP;s++) zbuf[x+s]=dist;
+    const lh=H/dist;
+    let top=horizon-lh/2, bot=horizon+lh/2;
+
+    let col=wallCol[t]||'#888';
+    let n=col.match(/\w\w/g).map(h=>parseInt(h,16));
+    const shade=(side===1?0.72:1)*bri;
+    const fog=Math.min(1,dist/18);
+    const r=Math.round((n[0]*shade)*(1-fog)+225*bri*fog);
+    const gg=Math.round((n[1]*shade)*(1-fog)+230*bri*fog);
+    const b=Math.round((n[2]*shade)*(1-fog)+238*bri*fog);
+    ctx.fillStyle=`rgb(${r},${gg},${b})`;
+    ctx.fillRect(x,top,STEP,bot-top);
+  }
+
+  const drawList=sprites.filter(s=>!s.gone&&!s.hidden)
+    .concat(proj.map(p=>({x:p.x,y:p.y,key:'snowball',scale:0.3})));
+  const order=drawList.map(s=>({s,d:spDist(s)})).sort((a,b)=>b.d-a.d);
+  const invDet=1/(planeX*dy-dx*planeY);
+  for(const {s} of order){
+    const sx=s.x-P.x, sy=s.y-P.y;
+    const tX=invDet*(dy*sx-dx*sy);
+    const tY=invDet*(-planeY*sx+planeX*sy);
+    if(tY<=0.1)continue;
+    const img=SP[s.key];
+    const screenX=(W/2)*(1+tX/tY);
+    const sh=Math.abs(H/tY)*s.scale;
+    const sw=sh*(img.width/img.height);
+    const bottom=horizon+Math.abs(H/tY)/2;
+    const topY=bottom-sh;
+    const startX=Math.floor(screenX-sw/2);
+    for(let stripe=startX; stripe<startX+sw; stripe+=2){
+      if(stripe<0||stripe>=W)continue;
+      if(tY>=zbuf[stripe])continue;
+      const texX=Math.floor((stripe-(screenX-sw/2))*img.width/sw);
+      if(texX<0||texX>=img.width)continue;
+      ctx.drawImage(img,texX,0,1,img.height, stripe,topY,2,sh);
+    }
+  }
+  drawSnow();
+
+  if(P.warm<45){ const a=(45-P.warm)/45*0.55;
+    ctx.fillStyle=`rgba(200,225,255,${a})`;
+    ctx.fillRect(0,0,W,40);ctx.fillRect(0,H-40,W,40);ctx.fillRect(0,0,40,H);ctx.fillRect(W-40,0,40,H);}
+}
+
+const flakes=[]; for(let i=0;i<120;i++)flakes.push({x:Math.random(),y:Math.random(),s:Math.random()*2+1});
+function drawSnow(){ ctx.fillStyle='rgba(255,255,255,.85)';
+  for(const f of flakes){ f.y+=0.0008*f.s; f.x+=0.0003*Math.sin(f.y*10);
+    if(f.y>1)f.y=0;
+    ctx.beginPath();ctx.arc(f.x*W,f.y*H,f.s,0,7);ctx.fill(); }
+}
+
+function hud(){
+  if(!started)return;
+  document.getElementById('obj').innerHTML='<h3>📜 Задания (Tasks)</h3>'+
+    objectives().map(o=>`${o.done?'✅':'⬜'} ${o.t}`).join('<br>');
+  const warmIcon=P.warm>60?'🔥':P.warm>30?'🧣':'🥶';
+  document.getElementById('stats').innerHTML=
+    `${isNight()?'🌙 Night':'☀️ Day'}<br>${warmIcon} Warmth ${Math.max(0,P.warm|0)}%<br>`+
+    `${P.hat?'🧢':'🪆'} 🪆 ${P.dolls} &nbsp; 🥟 ${P.food}<br>🪙 ${P.rubles}₽`;
+
+  let best=null,bd=1.8;
+  for(const s of sprites){ if(s.gone||!(s.npc||s.landmark||s.stall))continue; const d=spDist(s); if(d<bd){bd=d;best=s;} }
+  const pr=document.getElementById('prompt');
+  if(P.dead){pr.style.display='block';pr.textContent='🥶 Press E to thaw out';}
+  else if(best){pr.style.display='block';
+    pr.innerHTML=`<kbd>E</kbd> `+(best.stall?'Buy an ushanka (5₽)':best.npc==='bear'?'Say privet to the bear':best.npc==='babushka'?'Greet babushka':best.npc==='guard'?'Talk to the guard':'Admire the Kremlin');}
+  else pr.style.display='none';
+  if(msgT>0)msgT-=1/60; document.getElementById('ticker').textContent=msgT>0?msg:'';
+}
+function minimap(){
+  const S=150/MW;
+  mctx.clearRect(0,0,150,150);
+  for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){
+    const t=grid[y][x];
+    mctx.fillStyle=t? (wallCol[t]||'#666') : 'rgba(255,255,255,.12)';
+    mctx.fillRect(x*S,y*S,S,S);
+  }
+
+  for(const s of sprites){ if(s.gone||s.hidden)continue;
+    mctx.fillStyle=s.wolf?'#f22':s.item==='doll'?'#e8c33a':s.item==='coin'?'#fd0':s.stall?'#0cf':
+      s.npc?'#c33':s.heat?'#f80':s.landmark?'#fff':'#9cf';
+    mctx.fillRect(s.x*S-1,s.y*S-1,3,3); }
+
+  mctx.fillStyle='#f33';mctx.fillRect(SQUARE.x*S-2,SQUARE.y*S-2,4,4);
+
+  mctx.fillStyle='#0f0';mctx.beginPath();mctx.arc(P.x*S,P.y*S,3,0,7);mctx.fill();
+  mctx.strokeStyle='#0f0';mctx.beginPath();mctx.moveTo(P.x*S,P.y*S);
+  mctx.lineTo((P.x+Math.cos(P.a))*S,(P.y+Math.sin(P.a))*S);mctx.stroke();
+}
+
+function startGame(){ document.getElementById('start').style.display='none'; started=true;
+  flash("Privet! Bitterly cold — find a samovar before you freeze."); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

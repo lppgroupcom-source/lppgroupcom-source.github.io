@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>International Bureau of Spherical Suitability</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,300&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1C2116;
+    --paper:#E7EBD6;
+    --paper-2:#DDE2C8;
+    --felt:#B7C93B;
+    --rubber:#C1462E;
+    --seal:#2E5F44;
+    --rule:rgba(28,33,22,.22);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:"Newsreader",Georgia,serif;
+    font-size:18px;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+    background-image:
+      radial-gradient(circle at 18% 12%, rgba(183,201,59,.28), transparent 42%),
+      radial-gradient(circle at 88% 78%, rgba(46,95,68,.16), transparent 46%);
+  }
+  .wrap{max-width:720px;margin:0 auto;padding:36px 22px 80px}
+
+  header{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:34px}
+  .bureau{
+    font-family:"Bricolage Grotesque",system-ui,sans-serif;
+    font-weight:800;
+    font-size:clamp(28px,7vw,46px);
+    line-height:.94;
+    letter-spacing:-.025em;
+    margin:0;
+    max-width:11ch;
+  }
+  .est{
+    display:flex;justify-content:space-between;gap:12px;
+    font-size:14px;font-style:italic;opacity:.66;margin-top:12px;
+  }
+
+  
+  .hero{display:flex;align-items:center;gap:26px;flex-wrap:wrap;margin-bottom:14px}
+  .ball{
+    width:132px;height:132px;flex:none;border-radius:50%;
+    background:
+      radial-gradient(circle at 33% 28%, #E4F065, var(--felt) 52%, #7C8B22 100%);
+    box-shadow:inset -8px -10px 18px rgba(0,0,0,.28), 0 12px 22px rgba(28,33,22,.22);
+    position:relative;cursor:grab;border:none;padding:0;
+    transition:transform .12s ease-out;
+  }
+  .ball:active{cursor:grabbing}
+  .ball::before,.ball::after{
+    content:"";position:absolute;inset:0;border-radius:50%;
+    border:2.5px solid rgba(255,255,255,.75);
+  }
+  .ball::before{clip-path:inset(0 55% 0 0);transform:scaleX(1.6) translateX(21%)}
+  .ball::after{clip-path:inset(0 0 0 55%);transform:scaleX(1.6) translateX(-21%)}
+  @keyframes bounce{
+    0%{transform:translateY(0) scale(1)}
+    22%{transform:translateY(-46px) scale(1.03,.97)}
+    46%{transform:translateY(0) scale(1.1,.88)}
+    62%{transform:translateY(-16px) scale(.98,1.02)}
+    82%{transform:translateY(0) scale(1.05,.94)}
+    100%{transform:translateY(0) scale(1)}
+  }
+  .ball.bouncing{animation:bounce .78s cubic-bezier(.3,.7,.4,1)}
+  .hero p{margin:0;max-width:34ch}
+  .hero .lede{font-size:21px;line-height:1.4}
+  .hero .sub{font-size:15px;opacity:.7;margin-top:10px;font-style:italic}
+
+  
+  .desk{
+    margin:30px 0 8px;padding:20px;
+    background:var(--paper-2);
+    border:1.5px solid var(--ink);
+    box-shadow:5px 5px 0 rgba(28,33,22,.16);
+  }
+  label{
+    display:block;font-family:"Bricolage Grotesque",sans-serif;
+    font-weight:600;font-size:15px;margin-bottom:9px;
+  }
+  .row{display:flex;gap:9px;flex-wrap:wrap}
+  input[type=text]{
+    flex:1 1 200px;min-width:0;
+    font-family:"Newsreader",serif;font-size:19px;
+    padding:11px 13px;border:1.5px solid var(--ink);background:#F3F6E6;color:var(--ink);
+    border-radius:0;
+  }
+  input[type=text]:focus{outline:3px solid var(--seal);outline-offset:1px}
+  button.go{
+    font-family:"Bricolage Grotesque",sans-serif;font-weight:700;font-size:16px;
+    padding:11px 20px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);
+    cursor:pointer;border-radius:0;
+  }
+  button.go:hover{background:var(--seal)}
+  button.go:focus-visible{outline:3px solid var(--rubber);outline-offset:2px}
+
+  
+  .cert{
+    margin-top:26px;padding:24px 22px 20px;position:relative;
+    border:1.5px solid var(--ink);background:#F2F5E4;
+    box-shadow:5px 5px 0 rgba(28,33,22,.16);
+  }
+  .cert h2{
+    font-family:"Bricolage Grotesque",sans-serif;font-weight:800;
+    font-size:clamp(26px,6vw,38px);line-height:1;letter-spacing:-.02em;
+    margin:0 0 4px;padding-right:96px;
+  }
+  .cert .file{font-size:14px;font-style:italic;opacity:.6;margin:0 0 18px}
+  .score{
+    font-family:"Bricolage Grotesque",sans-serif;font-weight:800;
+    font-size:64px;line-height:.9;letter-spacing:-.04em;
+  }
+  .score span{font-size:22px;opacity:.5;letter-spacing:0}
+  .verdict{margin:14px 0 20px;font-size:19px;max-width:44ch}
+  .verdict em{font-style:italic}
+
+  table{width:100%;border-collapse:collapse;margin-bottom:6px}
+  td{padding:7px 0;border-top:1px solid var(--rule);vertical-align:middle;font-size:16px}
+  td:first-child{width:38%}
+  .bar{height:9px;background:rgba(28,33,22,.13);position:relative;width:100%}
+  .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--seal);width:0;transition:width .5s cubic-bezier(.2,.8,.3,1)}
+  .bar.low i{background:var(--rubber)}
+  td.num{width:46px;text-align:right;font-variant-numeric:tabular-nums;opacity:.7}
+
+  .stamp{
+    position:absolute;top:16px;right:14px;width:92px;height:92px;
+    border:3px double var(--rubber);border-radius:50%;color:var(--rubber);
+    display:grid;place-content:center;text-align:center;
+    font-family:"Bricolage Grotesque",sans-serif;font-weight:800;
+    font-size:12px;line-height:1.15;letter-spacing:.02em;
+    transform:rotate(-13deg) scale(1);opacity:.85;
+  }
+  .stamp b{display:block;font-size:19px}
+  @keyframes slam{
+    0%{transform:rotate(-13deg) scale(2.4);opacity:0}
+    60%{transform:rotate(-13deg) scale(.92);opacity:.95}
+    100%{transform:rotate(-13deg) scale(1);opacity:.85}
+  }
+  .stamp.slam{animation:slam .34s ease-out}
+
+  .sig{
+    display:flex;justify-content:space-between;align-items:end;gap:14px;
+    margin-top:20px;padding-top:12px;border-top:1px solid var(--rule);
+    font-size:13px;font-style:italic;opacity:.62;
+  }
+  .sig strong{font-style:normal;font-weight:400}
+
+  footer{margin-top:44px;font-size:14px;opacity:.55;font-style:italic;text-align:center}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1 class="bureau">International Bureau of Spherical Suitability</h1>
+    <div class="est">
+      <span>Founded 2026 · One member</span>
+      <span>Ruling No. <span id="rulingno">0041</span></span>
+    </div>
+  </header>
+
+  <div class="hero">
+    <button class="ball" id="ball" aria-label="Bounce the ball"></button>
+    <div>
+      <p class="lede">We assess nations on one question only: how good a ball would it be.</p>
+      <p class="sub">All findings final. Appeals are not read.</p>
+    </div>
+  </div>
+
+  <div class="desk">
+    <label for="q">Submit a nation for assessment</label>
+    <div class="row">
+      <input type="text" id="q" placeholder="Australia" autocomplete="off" spellcheck="false">
+      <button class="go" id="submit">Assess</button>
+    </div>
+  </div>
+
+  <div class="cert" id="cert" hidden>
+    <div class="stamp" id="stamp"><span><b id="grade">A</b>GRADE</span></div>
+    <h2 id="name">Australia</h2>
+    <p class="file">Assessed <span id="date">5 August 2026</span> · File <span id="file">AU-0001</span></p>
+    <div class="score" id="score">9.4<span>/10</span></div>
+    <p class="verdict" id="verdict"></p>
+    <table id="metrics"></table>
+    <div class="sig">
+      <span>Assessed and signed, <strong>O. Mortensen</strong></span>
+      <span>LPP Group</span>
+    </div>
+  </div>
+
+  <footer>No nation was harmed. Several were disappointed.</footer>
+</div>
+
+<script>
+const CRITERIA = ["Roundness","Bounce","Grip in the paw","Aerodynamics","Willingness"];
+
+const KNOWN = {
+  "australia":{s:9.4,m:[9.6,9.1,9.0,9.8,9.5],v:"The reference standard. Sits well in the paw, returns cleanly off a wall, and appears to enjoy it. Every other nation is scored against this one."},
+  "norway":{s:2.1,m:[1.4,3.0,1.1,2.6,4.2],v:"Structurally a problem. The fjords catch on everything and the whole thing lands on a corner. Enthusiastic, which is the only reason it scores at all."},
+  "chile":{s:1.2,m:[0.4,2.1,0.8,2.4,1.3],v:"Not a ball. A ribbon at best. Rolls in one direction forever and never comes back."},
+  "italy":{s:3.6,m:[2.2,4.4,6.1,2.0,3.5],v:"It is a boot. We are aware everyone says this. It remains a boot."},
+  "russia":{s:2.8,m:[4.9,1.2,0.5,3.1,4.4],v:"Far too large for the paw. Cannot be lifted, only leaned on. Technically a wall."},
+  "sri lanka":{s:8.8,m:[9.2,8.4,9.4,8.1,8.9],v:"Compact, well-formed, no dangling parts. Strong contender and badly underrated by the wider field."},
+  "new zealand":{s:5.0,m:[6.0,7.2,3.1,5.4,8.0],v:"Two balls, which is either double value or a disqualification. The Bureau is split. The Bureau is one person."},
+  "latvia":{s:6.7,m:[6.9,7.4,6.2,6.5,6.8],v:"Modest, tidy, no complaints. Would survive a full afternoon of this."},
+  "japan":{s:4.3,m:[3.1,6.0,4.4,3.9,5.1],v:"Beautifully made and immediately falls apart into four pieces. Display only."},
+  "france":{s:7.4,m:[8.1,7.0,7.6,6.9,7.2],v:"Suspiciously round already. Someone has been at it with a lathe."},
+  "vatican city":{s:9.9,m:[9.8,9.9,10,9.9,9.8],v:"Perfect. Fits entirely in the paw, cannot be lost under the sofa, and offers no resistance. Highest score ever issued."},
+  "greenland":{s:3.9,m:[3.4,4.1,2.8,4.6,4.4],v:"Looks enormous, weighs nothing, and the moment you commit to it the size was a lie."},
+  "united kingdom":{s:4.6,m:[3.8,5.5,5.9,3.2,4.4],v:"Bits keep detaching mid-throw and have to be collected afterwards."},
+  "canada":{s:3.3,m:[2.7,3.9,2.1,3.6,4.0],v:"The top edge is entirely crumbs. Unpleasant to hold and gets everywhere."},
+  "brazil":{s:7.9,m:[7.6,8.4,8.0,7.5,8.1],v:"Heavy, honest, and takes a hit well. The Bureau respects it."},
+  "singapore":{s:8.2,m:[8.9,7.4,9.1,7.6,8.0],v:"Very small, very clean, disappears instantly. Bring a second one."},
+  "germany":{s:6.1,m:[6.3,6.0,5.8,6.2,6.1],v:"Adequate in every measure and interesting in none. Reliable and slightly boring, like a good sofa."},
+  "united states":{s:5.4,m:[6.4,5.1,4.2,5.9,5.3],v:"Ships with two extra pieces that do not attach. Loud on impact."},
+  "iceland":{s:8.5,m:[8.7,9.0,8.2,8.4,8.1],v:"Nearly ideal. Slightly damp, but that is the paw's problem, not the nation's."},
+  "netherlands":{s:5.7,m:[5.9,6.4,5.1,5.5,5.6],v:"Keeps sinking. Otherwise a decent throw."},
+  "india":{s:7.1,m:[7.4,6.8,7.2,6.9,7.3],v:"Excellent point at the bottom for gripping. Bureau finds no fault worth writing down."},
+  "switzerland":{s:6.8,m:[6.5,8.2,6.0,6.6,6.9],v:"Bounces alarmingly high and refuses to say why."}
+};
+
+const OPENERS=[
+  "Handles acceptably.","Difficult to justify.","A surprise, and not a bad one.",
+  "The Bureau expected worse.","Fine. Not remarkable.","Immediately a problem.",
+  "Better than it looks on a map.","Wrong shape, decent attitude.","Sits oddly in the paw."
+];
+const MIDDLES=[
+  "Edges catch on the carpet and it stops dead.",
+  "Rolls straight and stops when asked, which counts for a lot.",
+  "Comes back off a wall at an angle nobody predicted.",
+  "Too many corners for the price.",
+  "Loses momentum halfway and has to be nudged.",
+  "Survives being sat on, which is more than most manage.",
+  "Makes a noise on landing that the Bureau did not enjoy.",
+  "Aerodynamically it is doing its best."
+];
+const CLOSERS=[
+  "Would use again.","Would not use again.","Kept on the shelf, not in the box.",
+  "Provisional pass.","Filed under 'emergency only'.","No further comment.",
+  "Reassessment unlikely.","The Bureau has moved on."
+];
+
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){let x=seed||1;return()=>{x^=x<<13;x^=x>>>17;x^=x<<5;x>>>=0;return x/4294967296}}
+function titleCase(s){return s.replace(/\b[a-z]/g,c=>c.toUpperCase())}
+
+function assess(raw){
+  const key = raw.trim().toLowerCase().replace(/^the\s+/,"");
+  if(KNOWN[key]) return {name:titleCase(raw.trim()), ...KNOWN[key]};
+  const r = rng(hash(key));
+  const m = CRITERIA.map(()=>Math.round((r()*9+.6)*10)/10);
+  const s = Math.round((m.reduce((a,b)=>a+b,0)/m.length)*10)/10;
+  const v = `${OPENERS[Math.floor(r()*OPENERS.length)]} ${MIDDLES[Math.floor(r()*MIDDLES.length)]} ${CLOSERS[Math.floor(r()*CLOSERS.length)]}`;
+  return {name:titleCase(raw.trim()), s, m, v};
+}
+
+function grade(s){
+  if(s>=9) return "A+"; if(s>=7.5) return "A"; if(s>=6) return "B";
+  if(s>=4.5) return "C"; if(s>=3) return "D"; return "F";
+}
+
+const cert=document.getElementById("cert");
+let count=41;
+
+function render(raw){
+  if(!raw.trim()) return;
+  const d=assess(raw);
+  cert.hidden=false;
+  document.getElementById("name").textContent=d.name;
+  document.getElementById("score").innerHTML=d.s.toFixed(1)+"<span>/10</span>";
+  document.getElementById("verdict").textContent=d.v;
+  document.getElementById("grade").textContent=grade(d.s);
+  document.getElementById("file").textContent=
+    d.name.replace(/[^A-Za-z]/g,"").slice(0,2).toUpperCase()+"-"+String(++count).padStart(4,"0");
+  document.getElementById("rulingno").textContent=String(count).padStart(4,"0");
+  document.getElementById("date").textContent=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
+
+  const t=document.getElementById("metrics");
+  t.innerHTML=CRITERIA.map((c,i)=>
+    `<tr><td>${c}</td><td><div class="bar${d.m[i]<5?" low":""}"><i data-w="${d.m[i]*10}"></i></div></td><td class="num">${d.m[i].toFixed(1)}</td></tr>`
+  ).join("");
+  requestAnimationFrame(()=>t.querySelectorAll(".bar i").forEach(b=>b.style.width=b.dataset.w+"%"));
+
+  const st=document.getElementById("stamp");
+  st.classList.remove("slam"); void st.offsetWidth; st.classList.add("slam");
+  cert.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+
+document.getElementById("submit").addEventListener("click",()=>render(document.getElementById("q").value));
+document.getElementById("q").addEventListener("keydown",e=>{if(e.key==="Enter")render(e.target.value)});
+
+const ball=document.getElementById("ball");
+ball.addEventListener("click",()=>{
+  ball.classList.remove("bouncing"); void ball.offsetWidth; ball.classList.add("bouncing");
+});
+
+render("Australia");
+</script>
+</body>
+</html>

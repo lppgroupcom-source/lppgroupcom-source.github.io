@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Car Sim</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0a0810;overflow:hidden;touch-action:none}
+  canvas{display:block;width:100%;height:100%}
+  #wrap{position:fixed;inset:0}
+
+  #touch{position:absolute;inset:auto 0 0 0;height:34%;display:none;
+    justify-content:space-between;align-items:flex-end;padding:0 16px 18px;pointer-events:none}
+  #touch div{pointer-events:auto;width:76px;height:76px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.2);background:rgba(20,14,30,.5);
+    display:flex;align-items:center;justify-content:center;font-size:18px;color:#9b90ae;
+    margin:auto 6px 0;user-select:none;-webkit-user-select:none;font-family:sans-serif}
+  #touch .grp{display:flex;background:none;border:none;width:auto;height:auto;border-radius:0;margin:0}
+  body.touch #touch{display:flex}
+  @media (max-width:520px){
+    #touch{padding:0 10px 14px}
+    #touch div{width:60px;height:60px;margin:auto 3px 0}
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="touch">
+    <div class="grp"><div id="tL">◀</div><div id="tR">▶</div></div>
+    <div class="grp"><div id="tB">▼</div><div id="tH">■</div><div id="tG">▲</div></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d', {alpha:false});
+let W=0,H=0,HW=0,HH=0,FOCAL=0,BASE_FOCAL=0,DPR=1;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.floor(W*DPR); cv.height = Math.floor(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  HW = W/2; HH = H/2;
+  BASE_FOCAL = HH / Math.tan(0.5 * (W < 700 ? 1.15 : 0.95));
+  FOCAL = BASE_FOCAL;
+}
+window.addEventListener('resize', resize);
+
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const sgn=v=>v<0?-1:1;
+function hash(n){ n=(n<<13)^n; return 1-((n*(n*n*15731+789221)+1376312589)&0x7fffffff)/1073741824; }
+
+const cam = {x:0,y:6,z:-12,yaw:0,pitch:.16,cy:1,sy:0,cp:1,sp:0,shake:0};
+const NEAR=0.35, FAR=520;
+function camUpdateTrig(){ cam.cy=Math.cos(cam.yaw); cam.sy=Math.sin(cam.yaw);
+                          cam.cp=Math.cos(cam.pitch); cam.sp=Math.sin(cam.pitch); }
+function toCam(x,y,z,out){
+  const dx=x-cam.x, dy=y-cam.y, dz=z-cam.z;
+  const X = dx*cam.cy - dz*cam.sy;
+  const Zr= dx*cam.sy + dz*cam.cy;
+  out.x = X;
+  out.y = dy*cam.cp + Zr*cam.sp;
+  out.z = -dy*cam.sp + Zr*cam.cp;
+  return out;
+}
+
+const HAZE=[132,96,120];
+const LIGHT=(()=>{const v=[-0.42,0.80,-0.43];const m=Math.hypot(v[0],v[1],v[2]);return [v[0]/m,v[1]/m,v[2]/m];})();
+function shade(col,nx,ny,nz,dist){
+  let d = nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2];
+  if(d<0) d=-d*0.25;
+  const s = 0.44 + 0.62*d;
+  let r=col[0]*s, g=col[1]*s, b=col[2]*s;
+  const f = clamp((dist-70)/300,0,0.82);
+  r=r+(HAZE[0]-r)*f; g=g+(HAZE[1]-g)*f; b=b+(HAZE[2]-b)*f;
+  return 'rgb('+(r|0)+','+(g|0)+','+(b|0)+')';
+}
+
+const CURB=1.3, WORLD=4200, ROAD_FAR=700;
+const rng=(()=>{ let s=20260916; return ()=>{ s=s+0x6D2B79F5|0; let t=Math.imul(s^s>>>15,1|s);
+  t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; })();
+const rr=(a,b)=>a+(b-a)*rng();
+
+const roads=[], segs=[];
+function catmull(p0,p1,p2,p3,t){ const t2=t*t, t3=t2*t;
+  return 0.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3); }
+function addRoad(ctrl, closed, w){
+  const n=ctrl.length, pts=[];
+  const get=i=> closed ? ctrl[(i+n)%n] : ctrl[clamp(i,0,n-1)];
+  const spans = closed ? n : n-1;
+  for(let i=0;i<spans;i++){
+    const p0=get(i-1), p1=get(i), p2=get(i+1), p3=get(i+2);
+    const steps=Math.max(1, Math.ceil(Math.hypot(p2[0]-p1[0], p2[1]-p1[1])/6));
+    for(let j=0;j<steps;j++){
+      const t=j/steps;
+      pts.push({x:catmull(p0[0],p1[0],p2[0],p3[0],t), z:catmull(p0[1],p1[1],p2[1],p3[1],t)});
+    }
+  }
+  if(!closed) pts.push({x:ctrl[n-1][0], z:ctrl[n-1][1]});
+  const m=pts.length;
+  for(let i=0;i<m;i++){
+    const a=pts[closed?(i-1+m)%m:Math.max(0,i-1)], b=pts[closed?(i+1)%m:Math.min(m-1,i+1)];
+    let tx=b.x-a.x, tz=b.z-a.z; const l=Math.hypot(tx,tz)||1; tx/=l; tz/=l;
+    pts[i].tx=tx; pts[i].tz=tz; pts[i].nx=tz; pts[i].nz=-tx;
+  }
+  roads.push({pts,closed,w});
+  for(let i=0;i<(closed?m:m-1);i++) segs.push({a:pts[i], b:pts[(i+1)%m], w, i, stamp:0});
+}
+
+(function buildNetwork(){
+
+  addRoad([[0,0],[130,14],[218,66],[248,158],[196,238],[96,262],[16,224],[-64,238],
+           [-152,206],[-206,128],[-186,34],[-104,-34],[-22,-46]], true, 8.4);
+
+  const ring=[];
+  for(let i=0;i<18;i++){ const a=i/18*Math.PI*2, r=1500+rr(-220,220); ring.push([Math.cos(a)*r, 110+Math.sin(a)*r]); }
+  addRoad(ring, true, 10);
+
+  for(let k=0;k<6;k++){
+    const a=k/6*Math.PI*2+0.3, c=[];
+    for(let r=300;r<=1520;r+=205) c.push([20+Math.cos(a+rr(-0.06,0.06))*r, 110+Math.sin(a+rr(-0.06,0.06))*r]);
+    addRoad(c, false, 8);
+  }
+
+  for(const off of [-2400,-420,2050]){
+    const c=[]; for(let x=-WORLD;x<=WORLD;x+=500) c.push([x, off+rr(-180,180)]);
+    addRoad(c, false, 11);
+  }
+  for(const off of [-2100,560,2650]){
+    const c=[]; for(let z=-WORLD;z<=WORLD;z+=500) c.push([off+rr(-180,180), z]);
+    addRoad(c, false, 11);
+  }
+
+  const oval=[];
+  for(let i=0;i<28;i++){ const a=i/28*Math.PI*2; oval.push([-900+Math.cos(a)*1250, -3250+Math.sin(a)*420]); }
+  addRoad(oval, true, 14);
+
+  for(const [tx,tz,n,sp] of [[2950,-1500,6,130],[-3500,2300,5,160]]){
+    const L=(n-1)*sp;
+    for(let i=0;i<n;i++){
+      addRoad([[tx+i*sp,tz],[tx+i*sp,tz+L]], false, 6);
+      addRoad([[tx,tz+i*sp],[tx+L,tz+i*sp]], false, 6);
+    }
+  }
+
+  for(let k=0;k<6;k++){
+    let x=rr(-3200,3200), z=rr(-3200,3200), h=rr(0,Math.PI*2);
+    const c=[[x,z]];
+    for(let i=0;i<24;i++){
+      h+=rr(-0.6,0.6);
+      x+=Math.cos(h)*190; z+=Math.sin(h)*190;
+      if(Math.abs(x)>WORLD-250 || Math.abs(z)>WORLD-250){
+        h+=Math.PI*0.7; x=clamp(x,-WORLD+250,WORLD-250); z=clamp(z,-WORLD+250,WORLD-250);
+      }
+      c.push([x,z]);
+    }
+    addRoad(c, false, 7);
+  }
+})();
+
+const CELL=64, grid=new Map();
+const cellKey=(cx,cz)=>(cx+512)*4096+(cz+512);
+for(const sg of segs){
+  const pad=sg.w+CURB+0.5;
+  const x0=Math.floor((Math.min(sg.a.x,sg.b.x)-pad)/CELL), x1=Math.floor((Math.max(sg.a.x,sg.b.x)+pad)/CELL);
+  const z0=Math.floor((Math.min(sg.a.z,sg.b.z)-pad)/CELL), z1=Math.floor((Math.max(sg.a.z,sg.b.z)+pad)/CELL);
+  for(let cx=x0;cx<=x1;cx++) for(let cz=z0;cz<=z1;cz++){
+    const k=cellKey(cx,cz); let list=grid.get(k);
+    if(!list) grid.set(k, list=[]);
+    list.push(sg);
+  }
+}
+
+function surfaceAt(x,z){
+  const list=grid.get(cellKey(Math.floor(x/CELL), Math.floor(z/CELL)));
+  if(!list) return 2;
+  let best=Infinity;
+  for(const sg of list){
+    const ex=sg.b.x-sg.a.x, ez=sg.b.z-sg.a.z, l2=ex*ex+ez*ez||1;
+    const t=clamp(((x-sg.a.x)*ex+(z-sg.a.z)*ez)/l2, 0, 1);
+    const dx=x-(sg.a.x+ex*t), dz=z-(sg.a.z+ez*t);
+    const d=Math.sqrt(dx*dx+dz*dz)-sg.w;
+    if(d<best) best=d;
+  }
+  return best<0 ? 0 : best<CURB ? 1 : 2;
+}
+
+let mapOn=true;
+const mapImg=document.createElement('canvas');
+(function buildMap(){
+  const N=2048; mapImg.width=mapImg.height=N;
+  const m=mapImg.getContext('2d'), k=N/(2*WORLD);
+  m.lineCap='round'; m.lineJoin='round'; m.strokeStyle='rgba(200,188,220,.8)';
+  for(const r of roads){
+    m.beginPath();
+    r.pts.forEach((p,i)=>{ const X=(p.x+WORLD)*k, Y=(WORLD-p.z)*k; i?m.lineTo(X,Y):m.moveTo(X,Y); });
+    if(r.closed) m.closePath();
+    m.lineWidth=Math.max(3, r.w*2*k); m.stroke();
+  }
+})();
+function drawMinimap(){
+  if(!mapOn) return;
+  const size=Math.min(150, W*0.3), pad=14;
+  const ox=pad, oy=document.body.classList.contains('touch') ? pad : H-size-pad;
+  const cx=ox+size/2, cy=oy+size/2, k=mapImg.width/(2*WORLD);
+  const speed=Math.hypot(car.vx,car.vz);
+  ctx.save();
+  ctx.fillStyle='rgba(16,12,24,.72)'; ctx.strokeStyle='rgba(255,255,255,.09)';
+  ctx.beginPath(); ctx.rect(ox,oy,size,size); ctx.fill(); ctx.stroke(); ctx.clip();
+  ctx.translate(cx,cy); ctx.rotate(-car.h);
+  const zoom=0.5/(1+speed/160);
+  ctx.scale(zoom,zoom);
+  ctx.drawImage(mapImg, -(car.x+WORLD)*k, -(WORLD-car.z)*k);
+  ctx.restore();
+  ctx.fillStyle='#a578f0';
+  ctx.beginPath(); ctx.moveTo(cx,cy-6); ctx.lineTo(cx+4.5,cy+5); ctx.lineTo(cx-4.5,cy+5); ctx.closePath(); ctx.fill();
+}
+
+const CAR = {
+  mass:1350, inertia:1500, wheelbase:2.72, b:1.30, c:1.42,
+  maxGrip:2.05, CA_R:-5.35, CA_F:-5.05, resist:26,
+};
+
+const SURF=[{grip:1},{grip:0.96},{grip:0.75}];
+const car = {
+  x:0,z:0,h:0, vx:0,vz:0, yawRate:0,
+  steer:0, throttle:0, brake:0, hand:false,
+  lvF:0, lvS:0, gear:1, rpm:900, slip:0, wheelSpin:0,
+  surface:0
+};
+function resetCar(){
+  const p=roads[0].pts[2];
+  car.x=p.x; car.z=p.z; car.vx=0;car.vz=0;car.yawRate=0;
+  car.h=Math.atan2(p.tx,p.tz); car.steer=0; car.gear=1;
+  car.surface=0;
+  cam.x=car.x-Math.sin(car.h)*8.6; cam.z=car.z-Math.cos(car.h)*8.6; cam.y=3.2; cam.yaw=car.h;
+  marks.length=0; puffs.length=0; wheelPrev[0]=wheelPrev[1]=null;
+}
+const GEARS=[3.55,2.28,1.62,1.24,1.0,0.82];
+
+function stepCar(dt){
+  const sn=Math.sin(car.h), cs=Math.cos(car.h);
+
+  const vF =  cs*car.vz + sn*car.vx;
+  const vS = -sn*car.vz + cs*car.vx;
+  car.lvF=vF; car.lvS=vS;
+  const speed=Math.hypot(car.vx,car.vz);
+
+  car.surface = surfaceAt(car.x,car.z);
+
+  const yawSpeed = CAR.wheelbase*0.5*car.yawRate;
+  const rotAngle = Math.abs(vF)<0.4 ? 0 : Math.atan2(yawSpeed, Math.abs(vF));
+  const sideSlip = Math.abs(vF)<0.4 ? 0 : Math.atan2(vS, Math.abs(vF));
+  car.slip = Math.abs(sideSlip);
+
+  const slipF = sideSlip + rotAngle - car.steer*sgn(vF||1);
+  const slipR = sideSlip - rotAngle;
+
+  const weight = CAR.mass*9.81*0.5;
+  const grip = CAR.maxGrip*SURF[car.surface].grip;
+  const gripR = grip * (car.hand?0.42:1);
+  const latF = clamp(CAR.CA_F*slipF, -grip, grip)*weight;
+  const latR = clamp(CAR.CA_R*slipR, -gripR, gripR)*weight;
+
+  let trac = car.throttle*9800 - car.brake*11000*sgn(vF||1);
+  if(Math.abs(vF)<0.6 && car.brake>0 && car.throttle<0.05) trac = -car.brake*4200;
+  if(car.hand) trac = Math.min(trac,0) - sgn(vF||1)*1800;
+
+  const coast = car.throttle<0.05 ? CAR.resist : 0;
+  const resX = -coast*vF;
+  const resY = -CAR.resist*vS;
+
+  const fX = trac + resX;
+  const fY = Math.cos(car.steer)*latF + latR + resY;
+  const torque = CAR.b*latF*Math.cos(car.steer) - CAR.c*latR;
+
+  const aX=fX/CAR.mass, aY=fY/CAR.mass;
+  const angA = torque/CAR.inertia;
+
+  car.vx += (cs*aY + sn*aX)*dt;
+  car.vz += (-sn*aY + cs*aX)*dt;
+  car.yawRate += angA*dt;
+  if(Math.abs(car.yawRate)<0.008 && Math.abs(vF)<0.5) car.yawRate*=0.85;
+  car.h += car.yawRate*dt;
+
+  car.x += car.vx*dt; car.z += car.vz*dt;
+
+  if(car.surface===1 && speed>5) cam.shake=Math.max(cam.shake, Math.min(0.14, speed*0.004));
+
+  const ws=Math.abs(vF);
+  let rpm = ws*GEARS[car.gear-1]*128 + 850;
+  if(rpm>6900 && car.gear<GEARS.length){ car.gear++; rpm = ws*GEARS[car.gear-1]*128+850; }
+  if(rpm<2050 && car.gear>1){ car.gear--; rpm = ws*GEARS[car.gear-1]*128+850; }
+  car.rpm = lerp(car.rpm, clamp(rpm,850,7400), 0.22);
+  car.wheelSpin += (vF/0.34)*dt;
+}
+
+const marks=[], puffs=[];
+const wheelPrev=[null,null];
+function emitMarks(dt){
+  const sn=Math.sin(car.h), cs=Math.cos(car.h);
+  const speed=Math.hypot(car.vx,car.vz);
+  const slipping = (car.slip>0.16 || car.hand) && speed>4;
+  const onGrass = car.surface===2;
+  const offs=[[-0.86,-1.42],[0.86,-1.42]];
+  for(let i=0;i<2;i++){
+    const [ox,oz]=offs[i];
+    const wx = car.x + (ox*cs + oz*sn), wz = car.z + (-ox*sn + oz*cs);
+    if(slipping && !onGrass){
+      const p=wheelPrev[i];
+      if(p){
+        const ddx=wx-p[0], ddz=wz-p[1];
+        if(ddx*ddx+ddz*ddz > 0.06){
+          const m=Math.hypot(ddx,ddz), px=-ddz/m*0.22, pz=ddx/m*0.22;
+          marks.push({p:[p[0]+px,p[1]+pz, wx+px,wz+pz, wx-px,wz-pz, p[0]-px,p[1]-pz],
+                      a:clamp(0.16+car.slip*0.5,0,0.55)});
+          if(marks.length>1100) marks.splice(0,120);
+          wheelPrev[i]=[wx,wz];
+        }
+      } else wheelPrev[i]=[wx,wz];
+      if(Math.random()<0.5 && puffs.length<220)
+        puffs.push({x:wx,y:0.3,z:wz,r:0.5,grow:2.4,a:0.28,fade:0.42,vy:1.1+Math.random(),
+                    vx:hash(wx*7)*0.8,vz:hash(wz*7)*0.8,col:'#c9bfd6'});
+    } else wheelPrev[i]=null;
+    if(onGrass && speed>5 && puffs.length<220 && Math.random()<clamp(speed/40,0.15,0.7))
+      puffs.push({x:wx,y:0.25,z:wz,r:0.6,grow:3.2,a:0.34,fade:0.55,vy:0.8+Math.random()*1.2,
+                  vx:hash(wx*9)*1.2, vz:hash(wz*9)*1.2, col:'#8a7560'});
+  }
+  for(let i=puffs.length-1;i>=0;i--){
+    const p=puffs[i];
+    p.y+=p.vy*dt; p.x+=p.vx*dt; p.z+=p.vz*dt;
+    p.r+=p.grow*dt; p.a-=p.fade*dt;
+    if(p.a<=0) puffs.splice(i,1);
+  }
+}
+
+const faces=[];
+
+function pushFace(pts, col){
+  const n=pts.length/3;
+  const ax=pts[3]-pts[0], ay=pts[4]-pts[1], az2=pts[5]-pts[2];
+  const bx=pts[6]-pts[0], by=pts[7]-pts[1], bz=pts[8]-pts[2];
+  let nx=ay*bz-az2*by, ny=az2*bx-ax*bz, nz=ax*by-ay*bx;
+  const m=Math.hypot(nx,ny,nz)||1; nx/=m; ny/=m; nz/=m;
+  let wx=0,wy=0,wz=0;
+  for(let i=0;i<n;i++){ wx+=pts[i*3]; wy+=pts[i*3+1]; wz+=pts[i*3+2]; }
+  if((cam.x-wx/n)*nx + (cam.y-wy/n)*ny + (cam.z-wz/n)*nz >= 0) return;
+  let sx=0,sy=0,sz=0;
+  const cp=new Array(n);
+  for(let i=0;i<n;i++){
+    const o={x:0,y:0,z:0};
+    toCam(pts[i*3],pts[i*3+1],pts[i*3+2],o);
+    cp[i]=o; sx+=o.x; sy+=o.y; sz+=o.z;
+  }
+  const az=sz/n;
+  if(az < -20 || az > FAR) return;
+  if(az>1 && Math.abs(sx/n)/az > 2.4) return;
+  faces.push({p:cp, z:az, c:shade(col,-nx,-ny,-nz, Math.hypot(sx/n,sy/n,az))});
+}
+function clipNear(p){
+  const out=[];
+  for(let i=0;i<p.length;i++){
+    const a=p[i], b=p[(i+1)%p.length];
+    const ain=a.z>=NEAR, bin=b.z>=NEAR;
+    if(ain) out.push(a);
+    if(ain!==bin){
+      const t=(NEAR-a.z)/(b.z-a.z);
+      out.push({x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, z:NEAR});
+    }
+  }
+  return out;
+}
+function paint(list){
+  list.sort((a,b)=>b.z-a.z);
+  for(const f of list){
+    const p = f.z<8 ? clipNear(f.p) : f.p;
+    if(p.length<3) continue;
+    let ok=true;
+    ctx.beginPath();
+    for(let i=0;i<p.length;i++){
+      const s=FOCAL/p[i].z;
+      const X=HW+p[i].x*s, Y=HH-p[i].y*s;
+      if(!isFinite(X)||!isFinite(Y)){ok=false;break;}
+      i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);
+    }
+    if(!ok) continue;
+    ctx.closePath();
+    ctx.fillStyle=f.c;
+    if(f.a!=null){ ctx.globalAlpha=f.a; ctx.fill(); ctx.globalAlpha=1; }
+    else ctx.fill();
+  }
+}
+function box(cx,cy,cz, sx,sy,sz, col, xf){
+  const hx=sx/2, hy=sy/2, hz=sz/2;
+  const v=[];
+  const corners=[[-hx,-hy,-hz],[hx,-hy,-hz],[hx,hy,-hz],[-hx,hy,-hz],
+                 [-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]];
+  for(const c of corners){
+    const [x,y,z]=xf(c[0]+cx, c[1]+cy, c[2]+cz);
+    v.push(x,y,z);
+  }
+  const F=[[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]];
+  for(const f of F){
+    const pts=[];
+    for(const i of f) pts.push(v[i*3],v[i*3+1],v[i*3+2]);
+    pushFace(pts,col);
+  }
+}
+
+function drawSky(){
+  const horizon = HH - FOCAL*Math.tan(cam.pitch);
+  const g=ctx.createLinearGradient(0,Math.max(0,horizon-H*0.9),0,horizon);
+  g.addColorStop(0,'#1d1630'); g.addColorStop(0.55,'#3d2a4d'); g.addColorStop(1,'#8a5f70');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,Math.max(0,horizon));
+  const sunAng = 2.35;
+  let rel = sunAng - cam.yaw;
+  while(rel>Math.PI) rel-=Math.PI*2; while(rel<-Math.PI) rel+=Math.PI*2;
+  if(Math.abs(rel)<1.2){
+    const sx = HW + Math.tan(rel)*FOCAL;
+    const rg=ctx.createRadialGradient(sx,horizon-18,4,sx,horizon-18,H*0.55);
+    rg.addColorStop(0,'rgba(255,196,140,.55)'); rg.addColorStop(1,'rgba(255,180,140,0)');
+    ctx.fillStyle=rg; ctx.fillRect(0,0,W,Math.max(0,horizon));
+  }
+  ctx.fillStyle='#2a3630';
+  ctx.fillRect(0,Math.max(0,horizon),W,H-Math.max(0,horizon));
+  ctx.beginPath(); ctx.moveTo(0,horizon);
+  for(let x=0;x<=W;x+=8){
+    const a = cam.yaw + Math.atan((x-HW)/FOCAL);
+    const hgt = 22*(0.6+0.4*Math.sin(a*3.1))*(0.7+0.3*Math.sin(a*7.7+1.3))+14*Math.sin(a*1.7);
+    ctx.lineTo(x, horizon - Math.max(4,hgt));
+  }
+  ctx.lineTo(W,horizon); ctx.closePath();
+  ctx.fillStyle='rgba(48,38,60,.85)'; ctx.fill();
+}
+
+function drawGround(){
+
+  ctx.strokeStyle='rgba(120,140,120,.11)'; ctx.lineWidth=1;
+  const step=20, R=240;
+  const bx=Math.round(car.x/step)*step, bz=Math.round(car.z/step)*step;
+  ctx.beginPath();
+  for(let i=-R;i<=R;i+=step){
+    line3(bx+i,0,bz-R, bx+i,0,bz+R);
+    line3(bx-R,0,bz+i, bx+R,0,bz+i);
+  }
+  ctx.stroke();
+}
+const _a={x:0,y:0,z:0}, _b={x:0,y:0,z:0};
+function line3(x1,y1,z1,x2,y2,z2){
+  toCam(x1,y1,z1,_a); toCam(x2,y2,z2,_b);
+  let a={x:_a.x,y:_a.y,z:_a.z}, b={x:_b.x,y:_b.y,z:_b.z};
+  if(a.z<NEAR && b.z<NEAR) return;
+  if(a.z<NEAR){ const t=(NEAR-a.z)/(b.z-a.z); a={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:NEAR}; }
+  else if(b.z<NEAR){ const t=(NEAR-b.z)/(a.z-b.z); b={x:b.x+(a.x-b.x)*t,y:b.y+(a.y-b.y)*t,z:NEAR}; }
+  const s1=FOCAL/a.z, s2=FOCAL/b.z;
+  ctx.moveTo(HW+a.x*s1, HH-a.y*s1);
+  ctx.lineTo(HW+b.x*s2, HH-b.y*s2);
+}
+
+const curbLayer=[], roadLayer=[], lineLayer=[], markLayer=[];
+let frameStamp=0;
+function drawRoad(){
+  frameStamp++;
+  curbLayer.length=0; roadLayer.length=0; lineLayer.length=0;
+  const push=(layer,pts,col)=>{
+    const cp=[]; let sx=0,sz=0;
+    for(let i=0;i<4;i++){ const o={x:0,y:0,z:0}; toCam(pts[i*3],pts[i*3+1],pts[i*3+2],o); cp.push(o); sx+=o.x; sz+=o.z; }
+    const az=sz/4; if(az<-6||az>ROAD_FAR) return;
+    if(az>1 && Math.abs(sx/4)/az>2.6) return;
+    layer.push({p:cp,z:az,c:shade(col,0,1,0,az)});
+  };
+  const fx=Math.sin(cam.yaw), fz=Math.cos(cam.yaw), R=ROAD_FAR;
+  const cx0=Math.floor((cam.x-R)/CELL), cx1=Math.floor((cam.x+R)/CELL);
+  const cz0=Math.floor((cam.z-R)/CELL), cz1=Math.floor((cam.z+R)/CELL);
+  for(let cx=cx0;cx<=cx1;cx++) for(let cz=cz0;cz<=cz1;cz++){
+    const mx=(cx+0.5)*CELL-cam.x, mz=(cz+0.5)*CELL-cam.z;
+    if(mx*fx+mz*fz < -CELL) continue;
+    if(mx*mx+mz*mz > (R+CELL)*(R+CELL)) continue;
+    const list=grid.get(cellKey(cx,cz)); if(!list) continue;
+    for(const sg of list){
+      if(sg.stamp===frameStamp) continue;
+      sg.stamp=frameStamp;
+      const p=sg.a, q=sg.b, w=sg.w;
+      const dx=(p.x+q.x)/2-cam.x, dz=(p.z+q.z)/2-cam.z, d2=dx*dx+dz*dz;
+      if(d2>R*R || dx*fx+dz*fz < -20) continue;
+      const ax=p.x+p.nx*w, az=p.z+p.nz*w, bx=p.x-p.nx*w, bz=p.z-p.nz*w;
+      const qx=q.x+q.nx*w, qz=q.z+q.nz*w, ex=q.x-q.nx*w, ez=q.z-q.nz*w;
+      push(roadLayer, [ax,0.01,az, qx,0.01,qz, ex,0.01,ez, bx,0.01,bz], (sg.i%2===0)?[52,50,58]:[49,47,55]);
+      if(d2<360*360){
+        const cc=(Math.floor(sg.i/2)%2===0)?[196,72,92]:[226,220,212];
+        push(curbLayer, [ax,0.01,az, ax+p.nx*CURB,0.01,az+p.nz*CURB, qx+q.nx*CURB,0.01,qz+q.nz*CURB, qx,0.01,qz], cc);
+        push(curbLayer, [bx,0.01,bz, bx-p.nx*CURB,0.01,bz-p.nz*CURB, ex-q.nx*CURB,0.01,ez-q.nz*CURB, ex,0.01,ez], cc);
+      }
+      if(d2<240*240 && sg.i%4===0){
+        const hw=0.22;
+        push(lineLayer, [p.x+p.nx*hw,0.03,p.z+p.nz*hw, q.x+q.nx*hw,0.03,q.z+q.nz*hw,
+                         q.x-q.nx*hw,0.03,q.z-q.nz*hw, p.x-p.nx*hw,0.03,p.z-p.nz*hw], [168,160,140]);
+      }
+    }
+  }
+
+  paint(curbLayer); paint(roadLayer); paint(lineLayer);
+}
+function drawMarks(){
+  markLayer.length=0;
+  for(const m of marks){
+    const dx=m.p[0]-car.x, dz=m.p[1]-car.z;
+    if(dx*dx+dz*dz>36000) continue;
+    const cp=[]; let sz=0;
+    for(let i=0;i<4;i++){ const o={x:0,y:0,z:0}; toCam(m.p[i*2],0.05,m.p[i*2+1],o); cp.push(o); sz+=o.z; }
+    const az=sz/4; if(az<0.5||az>240) continue;
+    markLayer.push({p:cp,z:az,c:'#16141a',a:m.a});
+  }
+  const sh=[], cs=Math.cos(car.h), sn=Math.sin(car.h);
+  for(const c of [[-1.15,-2.2],[1.15,-2.2],[1.15,2.2],[-1.15,2.2]]){
+    const wx=car.x+(c[0]*cs + c[1]*sn), wz=car.z+(-c[0]*sn + c[1]*cs);
+    const o={x:0,y:0,z:0}; toCam(wx,0.06,wz,o); sh.push(o);
+  }
+  markLayer.push({p:sh, z:(sh[0].z+sh[2].z)/2, c:'#0d0b12', a:0.42});
+  paint(markLayer);
+}
+
+let visPitch=0, visRoll=0;
+function drawCar(){
+  faces.length=0;
+  const cs=Math.cos(car.h), sn=Math.sin(car.h);
+  const cp=Math.cos(visPitch), sp=Math.sin(visPitch);
+  const cr=Math.cos(visRoll), sr=Math.sin(visRoll);
+  const xf=(x,y,z)=>{
+    const x1=x*cr - y*sr, y1=x*sr + y*cr;
+    const y2=y1*cp - z*sp, z2=y1*sp + z*cp;
+    return [car.x + x1*cs + z2*sn, y2, car.z - x1*sn + z2*cs];
+  };
+  const body=[124,84,214], dark=[42,34,58], glass=[36,44,66];
+  box(0,0.62,0, 1.94,0.62,4.28, body, xf);
+  box(0,1.10,-0.15, 1.72,0.42,2.30, body, xf);
+  box(0,1.42,-0.25, 1.44,0.44,1.86, glass, xf);
+  box(0,0.36,2.18, 1.86,0.24,0.22, dark, xf);
+  box(0,1.28,-2.05, 1.62,0.10,0.44, dark, xf);
+  box(-0.68,1.02,-2.02, 0.14,0.34,0.14, dark, xf);
+  box(0.68,1.02,-2.02, 0.14,0.34,0.14, dark, xf);
+  box(-0.62,0.72,2.16, 0.5,0.2,0.06, [246,226,178], xf);
+  box(0.62,0.72,2.16, 0.5,0.2,0.06, [246,226,178], xf);
+  const brakeCol = car.brake>0.05?[255,58,72]:[150,34,44];
+  box(-0.62,0.82,-2.16, 0.52,0.16,0.06, brakeCol, xf);
+  box(0.62,0.82,-2.16, 0.52,0.16,0.06, brakeCol, xf);
+  const wr=0.36;
+  const wheels=[[-0.92,1.42,car.steer],[0.92,1.42,car.steer],[-0.92,-1.30,0],[0.92,-1.30,0]];
+  const spinC=Math.cos(car.wheelSpin), spinS=Math.sin(car.wheelSpin);
+  for(const w of wheels){
+    const cst=Math.cos(w[2]), sst=Math.sin(w[2]);
+    const wxf=(x,y,z)=>{
+      const y1=y*spinC - z*spinS, z1=y*spinS + z*spinC;
+      const x2=x*cst + z1*sst, z2=-x*sst + z1*cst;
+      return xf(x2+w[0], y1+0.4, z2+w[1]);
+    };
+    box(0,0,0, 0.34,wr*2,wr*2, [26,24,30], wxf);
+    box(0,0,0, 0.36,wr*0.5,wr*0.5, [140,140,150], wxf);
+  }
+  paint(faces);
+}
+function drawPuffs(){
+  const list=[];
+  for(const p of puffs){
+    const o={x:0,y:0,z:0}; toCam(p.x,p.y,p.z,o);
+    if(o.z<0.6) continue;
+    list.push({o,p});
+  }
+  list.sort((a,b)=>b.o.z-a.o.z);
+  for(const q of list){
+    const s=FOCAL/q.o.z;
+    ctx.globalAlpha=clamp(q.p.a,0,1);
+    ctx.fillStyle=q.p.col;
+    ctx.beginPath(); ctx.arc(HW+q.o.x*s, HH-q.o.y*s, Math.max(1,q.p.r*s), 0, 6.2832); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+}
+
+const audio={on:false,ctx:null,muted:false};
+function initAudio(){
+  if(audio.ctx){ if(audio.ctx.state==='suspended' && !paused) audio.ctx.resume(); return; }
+  const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+  const ac=new AC(); audio.ctx=ac;
+  const master=ac.createGain(); master.gain.value=audio.muted?0:0.5; master.connect(ac.destination);
+  audio.master=master;
+  const g=ac.createGain(); g.gain.value=0;
+  const lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=900; lp.Q.value=1.2;
+  const o1=ac.createOscillator(); o1.type='sawtooth';
+  const o2=ac.createOscillator(); o2.type='square'; o2.detune.value=-8;
+  o1.connect(g); o2.connect(g); g.connect(lp); lp.connect(master);
+  o1.start(); o2.start();
+  audio.o1=o1; audio.o2=o2; audio.eg=g; audio.lp=lp;
+  const len=ac.sampleRate*2, buf=ac.createBuffer(1,len,ac.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
+  const src=ac.createBufferSource(); src.buffer=buf; src.loop=true;
+  const bp=ac.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1800; bp.Q.value=2.4;
+  const tg=ac.createGain(); tg.gain.value=0;
+  src.connect(bp); bp.connect(tg); tg.connect(master);
+  const hp=ac.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=700;
+  const wg=ac.createGain(); wg.gain.value=0;
+  src.connect(hp); hp.connect(wg); wg.connect(master);
+  src.start();
+  audio.tire=tg; audio.wind=wg; audio.bp=bp;
+  const ro=ac.createOscillator(); ro.type='square'; ro.frequency.value=30;
+  const rl=ac.createBiquadFilter(); rl.type='lowpass'; rl.frequency.value=170;
+  const rg=ac.createGain(); rg.gain.value=0;
+  ro.connect(rl); rl.connect(rg); rg.connect(master); ro.start();
+  audio.ro=ro; audio.rumble=rg;
+  audio.on=true;
+  if(paused) ac.suspend();
+}
+function updateAudio(){
+  if(!audio.on) return;
+  const ac=audio.ctx, now=ac.currentTime;
+  const f = car.rpm/60*2.1;
+  audio.o1.frequency.setTargetAtTime(f, now, 0.04);
+  audio.o2.frequency.setTargetAtTime(f*0.5, now, 0.04);
+  audio.lp.frequency.setTargetAtTime(500+car.rpm*0.35, now, 0.06);
+  audio.eg.gain.setTargetAtTime(0.06+car.throttle*0.13, now, 0.08);
+  const speed=Math.hypot(car.vx,car.vz);
+  const squeal = clamp((car.slip-0.13)*1.6,0,1)*clamp(speed/12,0,1)*(car.hand?1.3:1);
+  let tireG = clamp(squeal*0.1,0,0.12), tireF = 1400+squeal*1400;
+  if(car.surface===2){ tireG = clamp(speed/25,0,1)*0.06; tireF = 520; }
+  audio.tire.gain.setTargetAtTime(tireG, now, 0.05);
+  audio.bp.frequency.setTargetAtTime(tireF, now, 0.06);
+  audio.wind.gain.setTargetAtTime(clamp(speed/120,0,1.5)*0.05, now, 0.15);
+  const rumbling = car.surface===1 && speed>4;
+  audio.rumble.gain.setTargetAtTime(rumbling?Math.min(0.1,speed/260):0, now, 0.03);
+  audio.ro.frequency.setTargetAtTime(Math.min(14+speed*1.3, 200), now, 0.05);
+}
+
+const keys={};
+const touch={l:false,r:false,g:false,b:false,h:false};
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  keys[k]=true;
+  initAudio();
+  if(e.repeat) return;
+  if(k==='p'||k==='escape') togglePause();
+  if(k==='r') resetCar();
+  if(k==='c') camMode=(camMode+1)%3;
+  if(k==='n') mapOn=!mapOn;
+  if(k==='m'){ audio.muted=!audio.muted; if(audio.master) audio.master.gain.value=audio.muted?0:0.5; }
+});
+addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false; });
+addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
+addEventListener('pointerdown',()=>{ initAudio(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden && !paused) setPause(true); });
+if('ontouchstart' in window){
+  document.body.classList.add('touch');
+  const bind=(id,k)=>{
+    const el=document.getElementById(id);
+    const on=e=>{e.preventDefault();touch[k]=true;initAudio();};
+    const off=e=>{e.preventDefault();touch[k]=false;};
+    el.addEventListener('touchstart',on); el.addEventListener('touchend',off);
+    el.addEventListener('touchcancel',off);
+  };
+  bind('tL','l'); bind('tR','r'); bind('tG','g'); bind('tB','b'); bind('tH','h');
+}
+
+const pad={steer:0,gas:0,brake:0,hand:false,prev:[]};
+function pollPad(){
+  if(!navigator.getGamepads) return;
+  let gp=null;
+  for(const g of navigator.getGamepads()) if(g && g.connected){ gp=g; break; }
+  if(!gp){ pad.steer=pad.gas=pad.brake=0; pad.hand=false; return; }
+  const btn=i=>{ const b=gp.buttons[i]; return b ? (b.value || (b.pressed?1:0)) : 0; };
+  const DZ=0.12;
+  let ax=gp.axes[0]||0;
+  ax = Math.abs(ax)<DZ ? 0 : sgn(ax)*Math.pow((Math.abs(ax)-DZ)/(1-DZ), 1.4);
+  pad.steer=ax; pad.gas=btn(7); pad.brake=btn(6); pad.hand=btn(0)>0.5;
+  const edge=i=>{ const on=btn(i)>0.5, was=!!pad.prev[i]; pad.prev[i]=on; return on&&!was; };
+  if(edge(9)) togglePause();
+  if(edge(3)) camMode=(camMode+1)%3;
+  if(edge(8)) resetCar();
+}
+
+function readInput(dt){
+  const up = Math.max((keys['w']||keys['arrowup']||touch.g)?1:0, pad.gas);
+  const dn = Math.max((keys['s']||keys['arrowdown']||touch.b)?1:0, pad.brake);
+  const lf = keys['a']||keys['arrowleft']||touch.l;
+  const rt = keys['d']||keys['arrowright']||touch.r;
+  car.hand = !!(keys[' ']||touch.h||pad.hand);
+  car.throttle = lerp(car.throttle, up, 1-Math.pow(0.001,dt));
+  car.brake    = lerp(car.brake, dn, 1-Math.pow(0.0005,dt));
+  const speed=Math.hypot(car.vx,car.vz);
+
+  const maxSteer = (0.56 - 0.40*clamp(speed/48,0,1)) * clamp(48/Math.max(speed,1),0.3,1);
+  let target = (lf?-1:0)+(rt?1:0);
+  const analog = target===0 && pad.steer!==0;
+  if(analog) target = pad.steer;
+  const rate = analog ? 12 : target===0 ? 9 : 5.5;
+  car.steer = lerp(car.steer, target*maxSteer, clamp(rate*dt,0,1));
+}
+
+let paused=false;
+function setPause(v){
+  paused=v;
+  if(audio.ctx){ v ? audio.ctx.suspend() : audio.ctx.resume(); }
+}
+function togglePause(){ setPause(!paused); }
+
+let camMode=0;
+function updateCamera(dt){
+  const speed=Math.hypot(car.vx,car.vz);
+  const cs=Math.cos(car.h), sn=Math.sin(car.h);
+  if(camMode===1){
+    cam.x = car.x + sn*0.6; cam.z = car.z + cs*0.6;
+    cam.y = 1.35;
+    cam.yaw = lerp(cam.yaw, car.h + car.steer*0.18, clamp(18*dt,0,1));
+    cam.pitch = lerp(cam.pitch, 0.03, clamp(6*dt,0,1));
+  } else {
+    const dist = camMode===2 ? 14.5 : 8.6 + Math.min(speed*0.06, 6);
+    const hgt  = camMode===2 ? 6.8 : 3.15 + Math.min(speed*0.012, 1.4);
+    let followYaw = car.h;
+    if(speed>4){
+      const mv=Math.atan2(car.vx,car.vz);
+      let diff=mv-car.h; while(diff>Math.PI)diff-=6.2832; while(diff<-Math.PI)diff+=6.2832;
+      followYaw = car.h + clamp(diff,-0.55,0.55)*0.55;
+    }
+    let d=followYaw-cam.yaw; while(d>Math.PI)d-=6.2832; while(d<-Math.PI)d+=6.2832;
+    cam.yaw += d*clamp((camMode===2?3.2:5.2)*dt,0,1);
+
+    const k = clamp((9+speed*0.25)*dt,0,1);
+    const tx = car.x - Math.sin(cam.yaw)*dist, tz = car.z - Math.cos(cam.yaw)*dist;
+    cam.x = lerp(cam.x, tx, k); cam.z = lerp(cam.z, tz, k);
+    cam.y = lerp(cam.y, hgt, clamp(6*dt,0,1));
+    cam.pitch = lerp(cam.pitch, 0.135, clamp(4*dt,0,1));
+  }
+
+  FOCAL = BASE_FOCAL / (1 + clamp(speed/150,0,1)*0.22);
+  if(cam.shake>0.001){
+    cam.x += hash(perf*13)*cam.shake*0.35;
+    cam.y += hash(perf*29)*cam.shake*0.3;
+    cam.shake *= Math.pow(0.02,dt);
+  }
+  camUpdateTrig();
+}
+
+let last=performance.now(), acc=0, perf=0;
+const FIXED=1/120;
+function frame(now){
+  const raw=(now-last)/1000; last=now;
+  const dt=Math.min(raw,0.05); perf=now/1000;
+  pollPad();
+  if(!paused){
+    acc+=dt;
+    let guard=0;
+    while(acc>=FIXED && guard++<12){
+      readInput(FIXED);
+      stepCar(FIXED);
+      acc-=FIXED;
+    }
+    emitMarks(dt);
+    updateCamera(dt);
+    updateAudio();
+    const targetPitch = clamp((car.throttle-car.brake)*0.035,-0.4,0.4);
+    const targetRoll  = clamp(-car.yawRate*0.09 + car.lvS*0.012, -0.16, 0.16);
+    visPitch = lerp(visPitch, targetPitch, clamp(6*dt,0,1));
+    visRoll  = lerp(visRoll,  targetRoll,  clamp(7*dt,0,1));
+  }
+  drawSky();
+  drawGround();
+  drawRoad();
+  drawMarks();
+  drawCar();
+  drawPuffs();
+  drawMinimap();
+  requestAnimationFrame(frame);
+}
+
+resize();
+resetCar();
+camUpdateTrig();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

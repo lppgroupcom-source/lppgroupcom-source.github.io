@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>NOT-SNOW YETI</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#080a14;overflow:hidden;
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#dfe7f5;
+    -webkit-user-select:none;user-select:none;touch-action:none;}
+  canvas{display:block;position:absolute;inset:0;}
+  #hud{position:absolute;inset:0;pointer-events:none;}
+
+  .panel{position:absolute;background:rgba(10,14,26,.72);border:1px solid rgba(150,180,230,.18);
+    border-radius:9px;padding:9px 12px;backdrop-filter:blur(6px);}
+
+  #topbar{top:14px;left:50%;transform:translateX(-50%);width:min(420px,64vw);text-align:center;}
+  #susTrack{height:11px;background:rgba(255,255,255,.09);border-radius:6px;overflow:hidden;margin-top:6px;}
+  #susFill{height:100%;width:0%;background:#5ec8ff;transition:width .06s linear;}
+  #susLabel{font-size:10px;letter-spacing:.22em;opacity:.65;}
+
+  #left{top:14px;left:14px;min-width:132px;}
+  #food{font-size:19px;letter-spacing:.06em;}
+  #foodSub{font-size:10px;opacity:.55;letter-spacing:.14em;margin-top:2px;}
+  #stamTrack{height:5px;background:rgba(255,255,255,.09);border-radius:3px;overflow:hidden;margin-top:9px;}
+  #stamFill{height:100%;width:100%;background:#8fd67f;}
+
+  #hint{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);font-size:12px;
+    letter-spacing:.16em;opacity:0;transition:opacity .2s;text-shadow:0 2px 8px #000;}
+
+  #keys{bottom:14px;left:50%;transform:translateX(-50%);font-size:10.5px;letter-spacing:.09em;
+    opacity:.5;white-space:nowrap;}
+  #keys b{color:#9fd0ff;font-weight:600;}
+
+  #banner{position:absolute;top:22%;left:50%;transform:translateX(-50%);font-size:42px;font-weight:800;
+    letter-spacing:.16em;color:#ff5a4d;text-shadow:0 0 26px rgba(255,60,50,.6);opacity:0;
+    transition:opacity .12s;}
+
+  #over{position:absolute;inset:0;display:none;place-items:center;background:rgba(6,8,16,.86);
+    backdrop-filter:blur(3px);pointer-events:auto;}
+  #overInner{text-align:center;padding:28px 40px;}
+  #overTitle{font-size:44px;font-weight:800;letter-spacing:.2em;margin:0 0 10px;}
+  #overMsg{font-size:13px;opacity:.7;letter-spacing:.08em;line-height:1.7;margin-bottom:22px;}
+  #again{pointer-events:auto;cursor:pointer;font:inherit;font-size:13px;letter-spacing:.16em;
+    padding:11px 26px;border-radius:8px;border:1px solid rgba(150,190,255,.35);
+    background:rgba(90,150,240,.16);color:#dfe7f5;}
+  #again:hover{background:rgba(90,150,240,.3);}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="topbar" class="panel">
+    <div id="susLabel">SUSPICION</div>
+    <div id="susTrack"><div id="susFill"></div></div>
+  </div>
+
+  <div id="left" class="panel">
+    <div id="food">0 / 5</div>
+    <div id="foodSub">FOOD STOLEN</div>
+    <div id="stamTrack"><div id="stamFill"></div></div>
+  </div>
+
+  <div id="hint"></div>
+  <div id="banner">SPOTTED</div>
+
+  <div id="keys" class="panel">
+    <b>WASD</b> move &nbsp;·&nbsp; <b>SHIFT</b> run &nbsp;·&nbsp; <b>CTRL</b> sneak &nbsp;·&nbsp; <b>E</b> grab &nbsp;·&nbsp; <b>R</b> restart
+  </div>
+
+  <div id="over"><div id="overInner">
+    <h1 id="overTitle">CAUGHT</h1>
+    <div id="overMsg"></div>
+    <button id="again">TRY AGAIN</button>
+  </div></div>
+</div>
+
+<script>
+"use strict";
+
+const cvs = document.getElementById("c");
+const ctx = cvs.getContext("2d");
+
+const WORLD_W = 1700, WORLD_H = 1200;
+const FOOD_TARGET = 5;
+
+const WALLS = [
+
+  {x:560, y:250, w:190, h:150, kind:"tent"},
+  {x:980, y:230, w:200, h:150, kind:"tent"},
+  {x:1230,y:560, w:180, h:200, kind:"tent"},
+  {x:380, y:640, w:160, h:190, kind:"tent"},
+
+  {x:830, y:430, w:70,  h:70,  kind:"crate"},
+  {x:905, y:430, w:70,  h:70,  kind:"crate"},
+  {x:830, y:505, w:70,  h:70,  kind:"crate"},
+  {x:1090,y:820, w:80,  h:80,  kind:"crate"},
+  {x:520, y:960, w:80,  h:80,  kind:"crate"},
+
+  {x:640, y:800, w:230, h:64,  kind:"logs"},
+  {x:1330,y:300, w:70,  h:190, kind:"logs"},
+  {x:190, y:340, w:64,  h:200, kind:"logs"},
+
+  {x:1420,y:900, w:150, h:110, kind:"rock"},
+  {x:250,  y:150, w:120, h:90,  kind:"rock"},
+  {x:1450,y:120, w:130, h:120, kind:"rock"},
+];
+
+const BUSHES = [
+  {x:300, y:900, r:62}, {x:760, y:1010, r:56}, {x:1210,y:1010,r:60},
+  {x:1500,y:640, r:58}, {x:1130,y:120,  r:54}, {x:470, y:470,  r:50},
+  {x:900,  y:700, r:52},
+];
+
+const FIRES = [
+  {x:880,  y:640, r:150, mult:2.6, big:true},
+  {x:470,  y:300, r:105, mult:1.9, big:false},
+  {x:1290, y:840, r:105, mult:1.9, big:false},
+];
+
+const FOOD_SPAWNS = [
+  {x:700, y:430}, {x:1080,y:420}, {x:1160,y:700}, {x:470, y:840},
+  {x:1000,y:900}, {x:640, y:640}, {x:1390,y:520}, {x:330, y:560},
+];
+
+const ROUTES = [
+  [{x:640,y:470},{x:1040,y:470},{x:1040,y:170},{x:620,y:170}],
+  [{x:1140,y:830},{x:760,y:900},{x:520,y:760},{x:760,y:560}],
+  [{x:1440,y:640},{x:1440,y:220},{x:1150,y:150},{x:1180,y:520}],
+  [{x:300,y:250},{x:300,y:760},{x:150,y:900},{x:160,y:300}],
+];
+
+const START = {x:120, y:1090};
+const EXTRACT = {x:120, y:1090, r:70};
+
+function segHit(ox,oy,dx,dy, ax,ay,bx,by){
+  const sx = bx-ax, sy = by-ay;
+  const den = dx*sy - dy*sx;
+  if (Math.abs(den) < 1e-9) return -1;
+  const qx = ax-ox, qy = ay-oy;
+  const t = (qx*sy - qy*sx) / den;
+  const u = (qx*dy - qy*dx) / den;
+  if (t >= 0 && u >= 0 && u <= 1) return t;
+  return -1;
+}
+
+function rayCast(ox,oy,ang,maxD){
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  let best = maxD;
+  for (const w of WALLS){
+    const x1=w.x, y1=w.y, x2=w.x+w.w, y2=w.y+w.h;
+
+    const cx = x1+w.w/2, cy = y1+w.h/2;
+    const rr = Math.hypot(w.w,w.h)/2 + 4;
+    const px = cx-ox, py = cy-oy;
+    const proj = px*dx + py*dy;
+    if (proj < -rr) continue;
+    const perp = Math.abs(px*dy - py*dx);
+    if (perp > rr) continue;
+
+    let t;
+    t = segHit(ox,oy,dx,dy, x1,y1, x2,y1); if (t>=0 && t<best) best=t;
+    t = segHit(ox,oy,dx,dy, x2,y1, x2,y2); if (t>=0 && t<best) best=t;
+    t = segHit(ox,oy,dx,dy, x2,y2, x1,y2); if (t>=0 && t<best) best=t;
+    t = segHit(ox,oy,dx,dy, x1,y2, x1,y1); if (t>=0 && t<best) best=t;
+  }
+  return best;
+}
+
+function blocked(ax,ay,bx,by){
+  const dx = bx-ax, dy = by-ay;
+  const d = Math.hypot(dx,dy);
+  if (d < 1e-6) return false;
+  return rayCast(ax,ay,Math.atan2(dy,dx), d) < d - 0.5;
+}
+
+function angDiff(a,b){
+  let d = (a-b) % (Math.PI*2);
+  if (d > Math.PI) d -= Math.PI*2;
+  if (d < -Math.PI) d += Math.PI*2;
+  return d;
+}
+
+const keys = Object.create(null);
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"," "].includes(k)) e.preventDefault();
+  if (k === "e") tryGrab();
+  if (k === "r") reset();
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+
+const down = (...ks) => ks.some(k => keys[k]);
+
+let actx = null;
+function blip(freq, dur, type, vol){
+  try{
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || "sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.09, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  }catch(err){  }
+}
+
+let yeti, guards, foods, prints, flakes, state, shakeT, msgT, msgTxt, time;
+
+function reset(){
+  time = 0; shakeT = 0; msgT = 0; msgTxt = "";
+  state = { over:false, won:false, stolen:0, alerted:false };
+
+  yeti = {
+    x: START.x, y: START.y, vx:0, vy:0, ang: -Math.PI/2,
+    r: 17, noise: 0, vis: 1, hidden:false, sneaking:false, running:false,
+    stam: 1, stamLock: 0, stepT: 0, carrying: 0
+  };
+
+  foods = FOOD_SPAWNS.map(f => ({x:f.x, y:f.y, taken:false, bob: Math.random()*6}));
+
+  guards = ROUTES.map((route, i) => ({
+    x: route[0].x, y: route[0].y, ang: 0,
+    route, wp: 1, r: 15,
+    fov: [Math.PI*0.52, Math.PI*0.78, Math.PI*0.44, Math.PI*0.62][i],
+    range: [235, 190, 275, 210][i],
+    sus: 0, mode: "patrol", timer: 0,
+    lastX: 0, lastY: 0, hasLast: false,
+    lookBase: 0, blindT: 0, bob: Math.random()*10
+  }));
+
+  prints = [];
+  document.getElementById("over").style.display = "none";
+  document.getElementById("banner").style.opacity = 0;
+}
+
+function pushOut(o){
+  for (const w of WALLS){
+    const nx = Math.max(w.x, Math.min(o.x, w.x + w.w));
+    const ny = Math.max(w.y, Math.min(o.y, w.y + w.h));
+    let dx = o.x - nx, dy = o.y - ny;
+    let d = Math.hypot(dx, dy);
+    if (d < o.r){
+      if (d < 1e-6){
+        const l = o.x-w.x, rr = w.x+w.w-o.x, t = o.y-w.y, b = w.y+w.h-o.y;
+        const m = Math.min(l,rr,t,b);
+        if (m===l) o.x = w.x-o.r; else if (m===rr) o.x = w.x+w.w+o.r;
+        else if (m===t) o.y = w.y-o.r; else o.y = w.y+w.h+o.r;
+      } else {
+        const push = (o.r - d) / d;
+        o.x += dx * push; o.y += dy * push;
+      }
+    }
+  }
+  o.x = Math.max(o.r, Math.min(WORLD_W - o.r, o.x));
+  o.y = Math.max(o.r, Math.min(WORLD_H - o.r, o.y));
+}
+
+const SNEAK_SPD = 105, WALK_SPD = 205, RUN_SPD = 320;
+
+function updateYeti(dt){
+  let ix = (down("d","arrowright") ? 1 : 0) - (down("a","arrowleft") ? 1 : 0);
+  let iy = (down("s","arrowdown")  ? 1 : 0) - (down("w","arrowup")   ? 1 : 0);
+  const mag = Math.hypot(ix, iy);
+  if (mag > 0){ ix /= mag; iy /= mag; }
+
+  yeti.sneaking = down("control","c","shiftright") && !down("shift");
+  if (down("control") || down("c")) yeti.sneaking = true;
+  yeti.running = down("shift") && !yeti.sneaking && yeti.stam > 0.02 && mag > 0;
+
+  if (yeti.running){ yeti.stam = Math.max(0, yeti.stam - dt/4.2); yeti.stamLock = 1.1; }
+  else {
+    yeti.stamLock -= dt;
+    if (yeti.stamLock <= 0) yeti.stam = Math.min(1, yeti.stam + dt/6.5);
+  }
+
+  const spd = yeti.sneaking ? SNEAK_SPD : (yeti.running ? RUN_SPD : WALK_SPD);
+  const tvx = ix * spd, tvy = iy * spd;
+  const accel = 11 * dt;
+  yeti.vx += (tvx - yeti.vx) * Math.min(1, accel);
+  yeti.vy += (tvy - yeti.vy) * Math.min(1, accel);
+
+  yeti.x += yeti.vx * dt;
+  yeti.y += yeti.vy * dt;
+  pushOut(yeti);
+
+  const sp = Math.hypot(yeti.vx, yeti.vy);
+  if (sp > 8) yeti.ang = Math.atan2(yeti.vy, yeti.vx);
+
+  yeti.stepT -= dt * sp / 40;
+  if (sp > 30 && yeti.stepT <= 0){
+    yeti.stepT = 1;
+    prints.push({x: yeti.x + (Math.random()-.5)*10, y: yeti.y + (Math.random()-.5)*10,
+                 a: yeti.ang, life: 1});
+    if (prints.length > 160) prints.shift();
+  }
+
+  const gearNoise = yeti.sneaking ? 55 : (yeti.running ? 330 : 165);
+  const gearSpd   = yeti.sneaking ? SNEAK_SPD : (yeti.running ? RUN_SPD : WALK_SPD);
+  yeti.noise = sp < 12 ? 0 : gearNoise * Math.min(1, sp / gearSpd);
+
+  yeti.hidden = BUSHES.some(b => Math.hypot(b.x - yeti.x, b.y - yeti.y) < b.r * 0.85);
+
+  if (yeti.hidden){ yeti.vis = 0; }
+  else {
+    let v = yeti.sneaking ? 0.45 : 1;
+    v += 0.11 * Math.min(3, yeti.carrying);
+    let lightMul = 1;
+    for (const f of FIRES){
+      const d = Math.hypot(f.x - yeti.x, f.y - yeti.y);
+      if (d < f.r) lightMul = Math.max(lightMul, 1 + (f.mult - 1) * (1 - d / f.r));
+    }
+    yeti.vis = Math.min(1, v * lightMul);
+  }
+}
+
+function tryGrab(){
+  if (!yeti || state.over) return;
+  let best = null, bd = 46;
+  for (const f of foods){
+    if (f.taken) continue;
+    const d = Math.hypot(f.x - yeti.x, f.y - yeti.y);
+    if (d < bd){ bd = d; best = f; }
+  }
+  if (!best) return;
+
+  best.taken = true;
+  state.stolen++;
+  yeti.carrying++;
+  blip(660, 0.13, "triangle", 0.08);
+  setTimeout(() => blip(880, 0.16, "triangle", 0.06), 70);
+
+  for (const g of guards){
+    if (g.mode === "alert") continue;
+    if (Math.hypot(g.x - best.x, g.y - best.y) < 300){
+      g.sus = Math.min(1, g.sus + 0.42);
+      g.lastX = best.x; g.lastY = best.y; g.hasLast = true;
+      if (g.mode === "patrol" || g.mode === "look"){ g.mode = "check"; g.timer = 4.5; }
+    }
+  }
+
+  if (state.stolen >= FOOD_TARGET) say("That's enough — get back to the treeline", 4);
+  else say("Grabbed it", 1.2);
+}
+
+function canSee(g, tx, ty){
+  const dx = tx - g.x, dy = ty - g.y;
+  const d = Math.hypot(dx, dy);
+  if (d > g.range) return false;
+  if (Math.abs(angDiff(Math.atan2(dy, dx), g.ang)) > g.fov / 2) return false;
+  return !blocked(g.x, g.y, tx, ty);
+}
+
+function moveGuard(g, tx, ty, spd, dt, tol){
+  const dx = tx - g.x, dy = ty - g.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= tol) return true;
+  const want = Math.atan2(dy, dx);
+  g.ang += angDiff(want, g.ang) * Math.min(1, 7 * dt);
+  const f = {x: g.x + (dx/d) * spd * dt, y: g.y + (dy/d) * spd * dt, r: g.r};
+  pushOut(f);
+  g.x = f.x; g.y = f.y;
+  return false;
+}
+
+function shout(src){
+  for (const g of guards){
+    if (g === src || g.mode === "alert") continue;
+    if (Math.hypot(g.x - src.x, g.y - src.y) < 460){
+      g.sus = Math.max(g.sus, 0.75);
+      g.lastX = src.lastX; g.lastY = src.lastY; g.hasLast = true;
+      g.mode = "check"; g.timer = 5;
+    }
+  }
+}
+
+function updateGuard(g, dt){
+  g.bob += dt;
+  let sensed = false;
+
+  const seen = yeti.vis > 0.01 && canSee(g, yeti.x, yeti.y);
+  if (seen){
+    const prox = 1 - Math.min(1, Math.hypot(yeti.x - g.x, yeti.y - g.y) / g.range);
+    g.sus += 0.62 * yeti.vis * (1 + prox * 1.9) * dt;
+    g.lastX = yeti.x; g.lastY = yeti.y; g.hasLast = true;
+    g.blindT = 0; sensed = true;
+  }
+
+  const hd = Math.hypot(yeti.x - g.x, yeti.y - g.y);
+  if (yeti.noise > 1 && hd < yeti.noise){
+    g.sus += 0.55 * (1 - hd / yeti.noise) * dt;
+    g.lastX = yeti.x + (Math.random()-.5) * 70;
+    g.lastY = yeti.y + (Math.random()-.5) * 70;
+    g.hasLast = true; sensed = true;
+  }
+
+  if (!sensed){
+    g.blindT += dt;
+    if (g.mode !== "alert") g.sus -= 0.30 * dt;
+  }
+  g.sus = Math.max(0, Math.min(1, g.sus));
+
+  if (g.sus >= 1 && g.mode !== "alert"){
+    g.mode = "alert"; g.blindT = 0;
+    if (!state.alerted){ state.alerted = true; }
+    banner(true);
+    blip(180, 0.35, "square", 0.10);
+    setTimeout(() => blip(140, 0.4, "square", 0.09), 160);
+    shout(g);
+  } else if (g.sus >= 0.68 && g.mode !== "alert" && g.mode !== "check"){
+    g.mode = "check"; g.timer = 4.5;
+  } else if (g.sus >= 0.32 && (g.mode === "patrol" || g.mode === "look")){
+    g.mode = "stare"; g.timer = 2.2;
+  } else if (g.sus <= 0.01 && (g.mode === "stare" || g.mode === "check")){
+    g.mode = "patrol"; g.hasLast = false;
+  }
+
+  if (g.mode === "patrol"){
+    const wp = g.route[g.wp];
+    if (moveGuard(g, wp.x, wp.y, 78, dt, 14)){
+      g.wp = (g.wp + 1) % g.route.length;
+      g.mode = "look"; g.timer = 1.9; g.lookBase = g.ang;
+    }
+  }
+  else if (g.mode === "look"){
+    g.timer -= dt;
+    const t = 1 - Math.max(0, g.timer) / 1.9;
+    g.ang = g.lookBase + Math.sin(t * Math.PI * 2) * 1.15;
+    if (g.timer <= 0) g.mode = "patrol";
+  }
+  else if (g.mode === "stare"){
+    g.timer -= dt;
+    if (g.hasLast){
+      const want = Math.atan2(g.lastY - g.y, g.lastX - g.x);
+      g.ang += angDiff(want, g.ang) * Math.min(1, 5 * dt);
+    }
+    if (g.timer <= 0 && g.sus < 0.68) g.mode = "patrol";
+  }
+  else if (g.mode === "check"){
+    if (!g.hasLast){ g.mode = "patrol"; }
+    else if (moveGuard(g, g.lastX, g.lastY, 132, dt, 26)){
+      g.timer -= dt;
+      g.ang += 2.1 * dt;
+      if (g.timer <= 0){ g.hasLast = false; g.sus = Math.min(g.sus, 0.28); g.mode = "patrol"; }
+    }
+  }
+  else if (g.mode === "alert"){
+    if (seen){ g.lastX = yeti.x; g.lastY = yeti.y; g.hasLast = true; g.blindT = 0; }
+    if (g.hasLast) moveGuard(g, g.lastX, g.lastY, 232, dt, 8);
+
+    if (hd < 34 && !yeti.hidden){ lose(); return; }
+
+    if (!seen && g.blindT > 3.4){
+      g.mode = "check"; g.timer = 4.5; g.sus = 0.7;
+      if (!guards.some(x => x.mode === "alert")) banner(false);
+    }
+  }
+}
+
+function lose(){
+  if (state.over) return;
+  state.over = true; state.won = false; shakeT = 0.5;
+  blip(120, 0.6, "sawtooth", 0.12);
+  document.getElementById("overTitle").textContent = "CAUGHT";
+  document.getElementById("overTitle").style.color = "#ff5a4d";
+  document.getElementById("overMsg").innerHTML =
+    "A camper got their hands on you.<br>You made off with " + state.stolen + " of " + FOOD_TARGET + ".";
+  document.getElementById("over").style.display = "grid";
+}
+
+function win(){
+  if (state.over) return;
+  state.over = true; state.won = true;
+  blip(523,0.15,"triangle",0.09);
+  setTimeout(()=>blip(659,0.15,"triangle",0.09),120);
+  setTimeout(()=>blip(784,0.3,"triangle",0.09),240);
+  document.getElementById("overTitle").textContent = "GOT AWAY";
+  document.getElementById("overTitle").style.color = "#8fd67f";
+  document.getElementById("overMsg").innerHTML =
+    "Back in the trees with a full armful.<br>Time: " + time.toFixed(1) + "s" +
+    (state.alerted ? "<br>...though the whole camp knows something's out there." : "<br>Nobody ever saw a thing.");
+  document.getElementById("over").style.display = "grid";
+}
+
+function say(txt, dur){ msgTxt = txt; msgT = dur; }
+function banner(on){ document.getElementById("banner").style.opacity = on ? 1 : 0; }
+
+let camX = 0, camY = 0;
+
+function resize(){
+  cvs.width  = Math.floor(innerWidth  * devicePixelRatio);
+  cvs.height = Math.floor(innerHeight * devicePixelRatio);
+  cvs.style.width = innerWidth + "px";
+  cvs.style.height = innerHeight + "px";
+}
+addEventListener("resize", resize); resize();
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function drawCone(g){
+  const N = 46;
+  const start = g.ang - g.fov/2, step = g.fov / N;
+  ctx.beginPath();
+  ctx.moveTo(g.x, g.y);
+  for (let i = 0; i <= N; i++){
+    const a = start + step*i;
+    const d = rayCast(g.x, g.y, a, g.range);
+    ctx.lineTo(g.x + Math.cos(a)*d, g.y + Math.sin(a)*d);
+  }
+  ctx.closePath();
+
+  const col = g.mode === "alert" ? [255,74,64]
+            : g.sus > 0.32       ? [255,206,64]
+            :                      [110,180,255];
+  const grd = ctx.createRadialGradient(g.x,g.y,10, g.x,g.y,g.range);
+  const a0 = g.mode === "alert" ? 0.30 : 0.20;
+  grd.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${a0})`);
+  grd.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0.015)`);
+  ctx.fillStyle = grd;
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.30)`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+function drawWall(w){
+  const grd = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
+  if (w.kind === "tent"){ grd.addColorStop(0,"#3d4a6b"); grd.addColorStop(1,"#232c44"); }
+  else if (w.kind === "crate"){ grd.addColorStop(0,"#6a5236"); grd.addColorStop(1,"#3f3120"); }
+  else if (w.kind === "logs"){ grd.addColorStop(0,"#4e3d2a"); grd.addColorStop(1,"#2c2318"); }
+  else { grd.addColorStop(0,"#4a4f5e"); grd.addColorStop(1,"#2a2e39"); }
+
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  roundRect(w.x+4, w.y+7, w.w, w.h, 6); ctx.fill();
+
+  ctx.fillStyle = grd;
+  roundRect(w.x, w.y, w.w, w.h, 6); ctx.fill();
+
+  ctx.fillStyle = "rgba(215,232,255,.16)";
+  roundRect(w.x+3, w.y+2, w.w-6, Math.min(11, w.h*0.28), 4); ctx.fill();
+
+  ctx.strokeStyle = "rgba(180,205,245,.14)";
+  ctx.lineWidth = 1;
+  roundRect(w.x, w.y, w.w, w.h, 6); ctx.stroke();
+
+  if (w.kind === "tent"){
+    ctx.strokeStyle = "rgba(150,180,230,.22)";
+    ctx.beginPath();
+    ctx.moveTo(w.x + w.w/2, w.y); ctx.lineTo(w.x + w.w/2, w.y + w.h);
+    ctx.stroke();
+  }
+}
+
+function draw(){
+  const cw = cvs.width, ch = cvs.height;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,cw,ch);
+
+  const viewW = cw / devicePixelRatio, viewH = ch / devicePixelRatio;
+  let tx = yeti.x - viewW/2, ty = yeti.y - viewH/2;
+  tx = Math.max(0, Math.min(WORLD_W - viewW, tx));
+  ty = Math.max(0, Math.min(WORLD_H - viewH, ty));
+  if (viewW > WORLD_W) tx = (WORLD_W - viewW)/2;
+  if (viewH > WORLD_H) ty = (WORLD_H - viewH)/2;
+  camX += (tx - camX) * 0.16;
+  camY += (ty - camY) * 0.16;
+
+  let sx = 0, sy = 0;
+  if (shakeT > 0){ sx = (Math.random()-.5)*16*shakeT; sy = (Math.random()-.5)*16*shakeT; }
+
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio, -camX*devicePixelRatio + sx, -camY*devicePixelRatio + sy);
+
+  ctx.fillStyle = "#121a2e";
+  ctx.fillRect(0,0,WORLD_W,WORLD_H);
+  const gg = ctx.createRadialGradient(WORLD_W/2, WORLD_H/2, 120, WORLD_W/2, WORLD_H/2, WORLD_W*0.75);
+  gg.addColorStop(0, "rgba(70,95,150,.22)");
+  gg.addColorStop(1, "rgba(6,9,20,.55)");
+  ctx.fillStyle = gg; ctx.fillRect(0,0,WORLD_W,WORLD_H);
+
+  ctx.strokeStyle = "rgba(120,160,220,.10)"; ctx.lineWidth = 3;
+  ctx.strokeRect(0,0,WORLD_W,WORLD_H);
+
+  const pulse = 0.5 + Math.sin(time*2.4)*0.5;
+  const ready = state.stolen >= FOOD_TARGET;
+  ctx.beginPath(); ctx.arc(EXTRACT.x, EXTRACT.y, EXTRACT.r, 0, 7);
+  ctx.fillStyle = ready ? `rgba(120,230,130,${0.10 + pulse*0.14})` : "rgba(120,180,230,.06)";
+  ctx.fill();
+  ctx.setLineDash([9,9]);
+  ctx.strokeStyle = ready ? `rgba(150,255,160,${0.4+pulse*0.4})` : "rgba(150,190,240,.22)";
+  ctx.lineWidth = 2; ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (const p of prints){
+    ctx.save();
+    ctx.translate(p.x, p.y); ctx.rotate(p.a);
+    ctx.fillStyle = `rgba(90,120,170,${0.30*p.life})`;
+    ctx.fillRect(-5,-3,9,6);
+    ctx.restore();
+  }
+
+  for (const f of FIRES){
+    const fl = 1 + Math.sin(time*7 + f.x)*0.05;
+    const gr = ctx.createRadialGradient(f.x,f.y,4, f.x,f.y, f.r*fl);
+    gr.addColorStop(0, "rgba(255,175,80,.34)");
+    gr.addColorStop(0.45,"rgba(255,120,40,.13)");
+    gr.addColorStop(1, "rgba(255,90,30,0)");
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.arc(f.x,f.y,f.r*fl,0,7); ctx.fill();
+  }
+
+  for (const b of BUSHES){
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,7);
+    ctx.fillStyle = "rgba(40,80,60,.62)"; ctx.fill();
+    ctx.strokeStyle = "rgba(110,200,150,.22)"; ctx.lineWidth = 2; ctx.stroke();
+    for (let i=0;i<7;i++){
+      const a = i*0.9 + b.x*0.01, rr = b.r*0.62;
+      ctx.beginPath();
+      ctx.arc(b.x + Math.cos(a)*rr*0.5, b.y + Math.sin(a)*rr*0.5, b.r*0.30, 0, 7);
+      ctx.fillStyle = "rgba(56,104,78,.55)"; ctx.fill();
+    }
+  }
+
+  for (const g of guards) drawCone(g);
+
+  for (const w of WALLS) drawWall(w);
+
+  for (const f of FIRES){
+    const fl = 1 + Math.sin(time*11 + f.y)*0.14;
+    ctx.beginPath(); ctx.arc(f.x, f.y, (f.big?15:9)*fl, 0, 7);
+    ctx.fillStyle = "#ffcf6a"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x, f.y, (f.big?8:5)*fl, 0, 7);
+    ctx.fillStyle = "#fff2c9"; ctx.fill();
+  }
+
+  for (const f of foods){
+    if (f.taken) continue;
+    const bob = Math.sin(time*2.6 + f.bob)*3;
+    ctx.beginPath(); ctx.arc(f.x, f.y + 12, 10, 0, 7);
+    ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.fill();
+
+    ctx.beginPath(); ctx.arc(f.x, f.y + bob, 13, 0, 7);
+    ctx.fillStyle = "#ffb454"; ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x - 3, f.y - 3 + bob, 5, 0, 7);
+    ctx.fillStyle = "rgba(255,235,190,.75)"; ctx.fill();
+
+    if (Math.hypot(f.x - yeti.x, f.y - yeti.y) < 46){
+      ctx.beginPath(); ctx.arc(f.x, f.y + bob, 22 + Math.sin(time*6)*2, 0, 7);
+      ctx.strokeStyle = "rgba(255,220,140,.75)"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "rgba(255,235,180,.9)";
+      ctx.font = "600 11px ui-monospace,monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("E", f.x, f.y - 26 + bob);
+    }
+  }
+
+  for (const g of guards){
+    ctx.beginPath(); ctx.ellipse(g.x, g.y + 13, 15, 7, 0, 0, 7);
+    ctx.fillStyle = "rgba(0,0,0,.34)"; ctx.fill();
+
+    const col = g.mode === "alert" ? "#ff6a5c" : g.sus > 0.32 ? "#ffcf5c" : "#8ab6f0";
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7);
+    ctx.fillStyle = "#2b3450"; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(g.x + Math.cos(g.ang)*11, g.y + Math.sin(g.ang)*11, 4.5, 0, 7);
+    ctx.fillStyle = col; ctx.fill();
+
+    if (g.sus > 0.05){
+      const bw = 26;
+      ctx.fillStyle = "rgba(0,0,0,.5)";
+      roundRect(g.x - bw/2, g.y - 30, bw, 4, 2); ctx.fill();
+      ctx.fillStyle = col;
+      roundRect(g.x - bw/2, g.y - 30, bw * g.sus, 4, 2); ctx.fill();
+    }
+    if (g.mode === "alert"){
+      ctx.fillStyle = "#ff6a5c";
+      ctx.font = "700 15px ui-monospace,monospace"; ctx.textAlign = "center";
+      ctx.fillText("!", g.x, g.y - 34);
+    } else if (g.sus > 0.5){
+      ctx.fillStyle = "#ffcf5c";
+      ctx.font = "700 14px ui-monospace,monospace"; ctx.textAlign = "center";
+      ctx.fillText("?", g.x, g.y - 34);
+    }
+  }
+
+  if (yeti.noise > 4){
+    ctx.beginPath(); ctx.arc(yeti.x, yeti.y, yeti.noise, 0, 7);
+    ctx.strokeStyle = `rgba(255,190,120,${0.05 + 0.12*(yeti.noise/330)})`;
+    ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  ctx.beginPath(); ctx.ellipse(yeti.x, yeti.y + 15, 17, 8, 0, 0, 7);
+  ctx.fillStyle = "rgba(0,0,0,.36)"; ctx.fill();
+
+  const squash = yeti.sneaking ? 0.78 : 1;
+  ctx.save();
+  ctx.translate(yeti.x, yeti.y);
+  ctx.scale(1, squash);
+  const alpha = yeti.hidden ? 0.4 : 1;
+  ctx.globalAlpha = alpha;
+
+  ctx.beginPath(); ctx.arc(0, 0, yeti.r + 3, 0, 7);
+  ctx.fillStyle = "#cfe0f5"; ctx.fill();
+  ctx.strokeStyle = yeti.hidden ? "#7be0a0" : "#8fa8c8";
+  ctx.lineWidth = 2.5; ctx.stroke();
+
+  for (let i=0;i<10;i++){
+    const a = i * Math.PI*2/10 + Math.sin(time*3+i)*0.05;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a)*(yeti.r+1), Math.sin(a)*(yeti.r+1), 5, 0, 7);
+    ctx.fillStyle = "#c3d6ee"; ctx.fill();
+  }
+
+  const fx = Math.cos(yeti.ang), fy = Math.sin(yeti.ang);
+  ctx.beginPath(); ctx.arc(fx*7, fy*7, 7.5, 0, 7);
+  ctx.fillStyle = "#8fa4c0"; ctx.fill();
+  ctx.beginPath();
+  ctx.arc(fx*9 - fy*4, fy*9 + fx*4, 2, 0, 7);
+  ctx.arc(fx*9 + fy*4, fy*9 - fx*4, 2, 0, 7);
+  ctx.fillStyle = "#141c2c"; ctx.fill();
+  ctx.restore();
+  ctx.globalAlpha = 1;
+
+  for (let i = 0; i < Math.min(3, yeti.carrying); i++){
+    ctx.beginPath();
+    ctx.arc(yeti.x - 14 + i*5, yeti.y - 20 - i*7, 6, 0, 7);
+    ctx.fillStyle = "#ffb454"; ctx.fill();
+  }
+}
+
+const elSus = document.getElementById("susFill");
+const elFood = document.getElementById("food");
+const elStam = document.getElementById("stamFill");
+const elHint = document.getElementById("hint");
+
+function updateHUD(){
+  let maxSus = 0;
+  for (const g of guards) maxSus = Math.max(maxSus, g.sus);
+  elSus.style.width = (maxSus*100).toFixed(1) + "%";
+  elSus.style.background = maxSus < 0.5
+    ? `rgb(${94+120*maxSus*2},${200},${255-90*maxSus*2})`
+    : `rgb(255,${206-160*(maxSus-0.5)*2},${90-50*(maxSus-0.5)*2})`;
+
+  elFood.textContent = state.stolen + " / " + FOOD_TARGET;
+  elStam.style.width = (yeti.stam*100) + "%";
+  elStam.style.background = yeti.stam < 0.25 ? "#e07a5f" : "#8fd67f";
+
+  let h = "";
+  if (msgT > 0) h = msgTxt;
+  else if (state.stolen >= FOOD_TARGET) h = "GET BACK TO THE TREELINE";
+  else if (yeti.hidden) h = "hidden";
+  else if (yeti.sneaking) h = "sneaking";
+  elHint.textContent = h;
+  elHint.style.opacity = h ? 0.85 : 0;
+}
+
+let last = performance.now();
+function frame(now){
+  let dt = (now - last) / 1000;
+  last = now;
+  dt = Math.min(dt, 0.05);
+
+  if (!state.over){
+    time += dt;
+    msgT -= dt;
+    updateYeti(dt);
+    for (const g of guards) updateGuard(g, dt);
+    for (const p of prints) p.life -= dt * 0.055;
+    while (prints.length && prints[0].life <= 0) prints.shift();
+
+    if (state.stolen >= FOOD_TARGET &&
+        Math.hypot(yeti.x - EXTRACT.x, yeti.y - EXTRACT.y) < EXTRACT.r) win();
+
+    if (!guards.some(g => g.mode === "alert")) banner(false);
+  }
+  if (shakeT > 0) shakeT -= dt*2;
+
+  draw();
+  updateHUD();
+  requestAnimationFrame(frame);
+}
+
+document.getElementById("again").addEventListener("click", reset);
+
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

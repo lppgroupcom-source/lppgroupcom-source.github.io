@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plane Sim</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:monospace;}
+  #c{display:block;width:100%;height:100%;}
+  #hud{position:fixed;top:10px;left:10px;color:#0f0;font-size:14px;
+       text-shadow:0 0 4px #0f0;line-height:1.5;pointer-events:none;}
+  #help{position:fixed;bottom:10px;left:10px;color:#9f9;font-size:12px;
+        text-shadow:0 0 3px #0f0;pointer-events:none;}
+  #crash{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+         flex-direction:column;color:#f33;background:rgba(0,0,0,.6);font-size:40px;}
+  #crash button{margin-top:20px;font-size:20px;padding:10px 20px;cursor:pointer;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="help">W/S pitch &nbsp; A/D roll &nbsp; Q/E rudder &nbsp; SHIFT throttle up &nbsp; CTRL throttle down &nbsp; R reset</div>
+<div id="crash"><div id="ctxt">CRASH</div><button onclick="reset()">FLY AGAIN</button></div>
+<script>
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const hud = document.getElementById('hud');
+let W,H;
+function resize(){ W=cv.width=innerWidth; H=cv.height=innerHeight; }
+addEventListener('resize',resize); resize();
+
+let P;
+function reset(){
+  P = {
+    x:0, y:600, z:0,
+    vx:0, vy:0, vz:0,
+    pitch:0, roll:0, yaw:0,
+    throttle:0.5,
+    speed:80,
+    crashed:false
+  };
+  document.getElementById('crash').style.display='none';
+}
+reset();
+
+const keys = {};
+addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR')reset(); });
+addEventListener('keyup',e=>{ keys[e.code]=false; });
+
+function dirVectors(){
+  const cp=Math.cos(P.pitch), sp=Math.sin(P.pitch);
+  const cy=Math.cos(P.yaw),   sy=Math.sin(P.yaw);
+  const cr=Math.cos(P.roll),  sr=Math.sin(P.roll);
+
+  const fwd = { x: sy*cp, y: sp, z: cy*cp };
+
+  const up = {
+    x: -sy*sp*cr - cy*sr*0 + (-sy*sp)*0,
+  };
+
+  const right = { x: cy*cr - sy*sp*sr, y: -cp*sr, z: -sy*cr - cy*sp*sr };
+  const upv = { x: cy*sr + sy*sp*cr, y: cp*cr, z: -sy*sr + cy*sp*cr };
+  return {fwd,right,upv};
+}
+
+let last = performance.now();
+function loop(now){
+  const dt = Math.min(0.05,(now-last)/1000); last=now;
+  if(!P.crashed) update(dt);
+  updateCamera(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function update(dt){
+
+  if(keys.KeyW) P.pitch -= 1.2*dt;
+  if(keys.KeyS) P.pitch += 1.2*dt;
+  if(keys.KeyA) P.roll  -= 1.5*dt;
+  if(keys.KeyD) P.roll  += 1.5*dt;
+  if(keys.KeyQ) P.yaw   -= 0.8*dt;
+  if(keys.KeyE) P.yaw   += 0.8*dt;
+  if(keys.ShiftLeft||keys.ShiftRight) P.throttle=Math.min(1,P.throttle+0.4*dt);
+  if(keys.ControlLeft||keys.ControlRight) P.throttle=Math.max(0,P.throttle-0.4*dt);
+
+  P.yaw += Math.sin(P.roll)*0.7*dt;
+
+  P.roll *= (1-0.15*dt);
+
+  const {fwd} = dirVectors();
+
+  const targetSpeed = 40 + P.throttle*200;
+  P.speed += (targetSpeed - P.speed)*0.5*dt;
+
+  P.speed -= fwd.y * 120 * dt;
+  if(P.speed<20) P.speed=20;
+
+  P.vx = fwd.x*P.speed;
+  P.vy = fwd.y*P.speed - 15;
+  P.vz = fwd.z*P.speed;
+
+  P.x += P.vx*dt;
+  P.y += P.vy*dt;
+  P.z += P.vz*dt;
+
+  if(P.y<=0){
+    P.y=0;
+    if(P.speed>0){ P.crashed=true;
+      document.getElementById('crash').style.display='flex';
+      document.getElementById('ctxt').textContent = (Math.abs(fwd.y)<0.1 && P.speed<90)?'LANDED!':'CRASH';
+    }
+  }
+}
+
+const CAM = {x:0,y:0,z:0,yaw:0,pitch:0};
+function updateCamera(dt){
+  const {fwd}=dirVectors();
+  const dist=22, up=7;
+  const tx=P.x-fwd.x*dist, ty=P.y-fwd.y*dist+up, tz=P.z-fwd.z*dist;
+
+  const k=Math.min(1,8*dt);
+  CAM.x+=(tx-CAM.x)*k; CAM.y+=(ty-CAM.y)*k; CAM.z+=(tz-CAM.z)*k;
+  CAM.yaw+=(P.yaw-CAM.yaw)*k;
+  CAM.pitch+=((P.pitch*0.5)-CAM.pitch)*k;
+}
+
+function project(wx,wy,wz){
+  let dx=wx-CAM.x, dy=wy-CAM.y, dz=wz-CAM.z;
+
+  const cy=Math.cos(-CAM.yaw), sy=Math.sin(-CAM.yaw);
+  let x1= dx*cy + dz*sy;
+  let z1=-dx*sy + dz*cy;
+
+  const cp=Math.cos(-CAM.pitch), sp=Math.sin(-CAM.pitch);
+  let y1= dy*cp - z1*sp;
+  let z2= dy*sp + z1*cp;
+  if(z2<=1) return null;
+  const f = H*0.9;
+  return { x: W/2 + x1/z2*f, y: H/2 - y1/z2*f, z:z2 };
+}
+
+function draw(){
+
+  ctx.fillStyle='#6db3ff';
+  ctx.fillRect(0,0,W,H);
+
+  drawGround();
+
+  drawRunway();
+
+  drawPlane();
+
+  drawHUD();
+}
+
+function drawPlane(){
+  const {fwd,right,upv}=dirVectors();
+
+  const pt=(l,u,f)=>project(
+    P.x + right.x*l + upv.x*u + fwd.x*f,
+    P.y + right.y*l + upv.y*u + fwd.y*f,
+    P.z + right.z*l + upv.z*u + fwd.z*f
+  );
+
+  const nose=pt(0,0,9), tail=pt(0,0,-7);
+  const tailTop=pt(0,4,-7);
+  const wL=pt(-13,0,-1), wR=pt(13,0,-1), wB=pt(0,0,1);
+  const hL=pt(-5,0,-6), hR=pt(5,0,-6);
+
+  const poly=(pts,fill,stroke)=>{
+    if(pts.some(p=>!p))return;
+    ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);
+    for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);
+    ctx.closePath();
+    ctx.fillStyle=fill;ctx.fill();
+    ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();
+  };
+
+  poly([wL,wB,wR,nose],'#d8d8e0','#555');
+
+  poly([hL,tail,hR],'#c0c0c8','#555');
+
+  poly([tail,tailTop,pt(0,0,-5)],'#b03030','#600');
+
+  poly([nose,pt(2,1,-2),tail,pt(-2,1,-2)],'#e8e8f0','#555');
+}
+
+function drawGround(){
+
+  const size=400, range=12;
+  const gx=Math.round(P.x/size), gz=Math.round(P.z/size);
+  let cells=[];
+  for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
+    const cx=(gx+i)*size, cz=(gz+j)*size;
+    const p1=project(cx,0,cz), p2=project(cx+size,0,cz),
+          p3=project(cx+size,0,cz+size), p4=project(cx,0,cz+size);
+    if(p1&&p2&&p3&&p4){
+      const dist=(gx+i)*(gx+i)+(gz+j)*(gz+j);
+      cells.push({pts:[p1,p2,p3,p4],d:Math.hypot(cx-P.x,cz-P.z),i:gx+i,j:gz+j});
+    }
+  }
+  cells.sort((a,b)=>b.d-a.d);
+  for(const c of cells){
+    const checker=((c.i+c.j)&1)===0;
+    const fog=Math.max(0,Math.min(1,1-c.d/4500));
+    const base=checker?[60,140,60]:[70,160,70];
+    const r=Math.round(base[0]*fog+109*(1-fog));
+    const g=Math.round(base[1]*fog+179*(1-fog));
+    const b=Math.round(base[2]*fog+255*(1-fog));
+    ctx.fillStyle=`rgb(${r},${g},${b})`;
+    ctx.beginPath();
+    ctx.moveTo(c.pts[0].x,c.pts[0].y);
+    for(let k=1;k<4;k++)ctx.lineTo(c.pts[k].x,c.pts[k].y);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+function drawRunway(){
+  const w=30, len=600;
+  const p1=project(-w,0.5,-len), p2=project(w,0.5,-len),
+        p3=project(w,0.5,len), p4=project(-w,0.5,len);
+  if(p1&&p2&&p3&&p4){
+    ctx.fillStyle='#333';
+    ctx.beginPath();ctx.moveTo(p1.x,p1.y);ctx.lineTo(p2.x,p2.y);
+    ctx.lineTo(p3.x,p3.y);ctx.lineTo(p4.x,p4.y);ctx.closePath();ctx.fill();
+
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;
+    for(let z=-len;z<len;z+=80){
+      const a=project(0,0.6,z), b=project(0,0.6,z+40);
+      if(a&&b){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}
+    }
+  }
+}
+
+function drawHUD(){
+  const {fwd}=dirVectors();
+  const vspeed=(fwd.y*P.speed).toFixed(0);
+  hud.innerHTML =
+    `ALT &nbsp;${P.y.toFixed(0)} m<br>`+
+    `SPD &nbsp;${(P.speed*1.9).toFixed(0)} km/h<br>`+
+    `THR &nbsp;${(P.throttle*100).toFixed(0)}%<br>`+
+    `V/S &nbsp;${vspeed} m/s<br>`+
+    `HDG &nbsp;${(((P.yaw*180/Math.PI)%360+360)%360).toFixed(0)}&deg;`;
+
+  ctx.strokeStyle='rgba(0,255,0,.8)';ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.moveTo(W/2-40,H/2);ctx.lineTo(W/2-10,H/2);
+  ctx.moveTo(W/2+10,H/2);ctx.lineTo(W/2+40,H/2);
+  ctx.moveTo(W/2,H/2-6);ctx.lineTo(W/2,H/2+6);
+  ctx.stroke();
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sand</title>
+<style>
+  :root{
+    --bg:#0d0f14;
+    --panel:#161a22;
+    --edge:#262c38;
+    --text:#c9d2e0;
+    --dim:#6b7688;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  #app{height:100%;display:flex;flex-direction:column}
+
+  #stage{flex:1;position:relative;min-height:0}
+  canvas{
+    position:absolute;inset:0;width:100%;height:100%;
+    image-rendering:pixelated;image-rendering:crisp-edges;
+    touch-action:none;cursor:crosshair;display:block;
+  }
+
+  #bar{
+    flex:none;background:var(--panel);border-top:1px solid var(--edge);
+    padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;gap:9px;
+  }
+  #mats{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none}
+  #mats::-webkit-scrollbar{display:none}
+  .m{
+    flex:none;display:flex;align-items:center;gap:7px;
+    padding:7px 12px 7px 8px;border:1px solid var(--edge);border-radius:999px;
+    background:#1c212b;color:var(--text);font-size:13.5px;cursor:pointer;
+    transition:border-color .12s,background .12s;
+  }
+  .m .dot{width:12px;height:12px;border-radius:3px;flex:none}
+  .m[aria-pressed="true"]{background:#232b39;border-color:#6d84ad;color:#fff}
+  .m:focus-visible{outline:2px solid #6d84ad;outline-offset:2px}
+
+  #ctl{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--dim)}
+  input[type=range]{flex:1;accent-color:#6d84ad;height:22px}
+  #clear{
+    border:1px solid var(--edge);background:#1c212b;color:var(--text);
+    padding:6px 14px;border-radius:999px;font-size:13px;cursor:pointer;
+  }
+  #clear:hover{background:#242b37}
+  #hint{
+    position:absolute;left:50%;top:44%;transform:translateX(-50%);
+    color:var(--dim);font-size:14px;pointer-events:none;transition:opacity .4s;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="hint">draw</div>
+  </div>
+  <div id="bar">
+    <div id="mats"></div>
+    <div id="ctl">
+      <span>brush</span>
+      <input type="range" id="brush" min="1" max="24" value="6">
+      <button id="clear">clear</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const EMPTY=0,SAND=1,WATER=2,STONE=3,PLANT=4,FIRE=5,OIL=6,LAVA=7,SMOKE=8,STEAM=9;
+
+const MATS=[
+  {id:SAND, name:"sand",  col:[214,178,104]},
+  {id:WATER,name:"water", col:[54,116,214]},
+  {id:STONE,name:"stone", col:[124,128,138]},
+  {id:PLANT,name:"plant", col:[76,175,80]},
+  {id:FIRE, name:"fire",  col:[255,112,26]},
+  {id:OIL,  name:"oil",   col:[92,74,48]},
+  {id:LAVA, name:"lava",  col:[255,72,30]},
+  {id:EMPTY,name:"erase", col:[38,44,56]},
+];
+
+const COL={};
+COL[SAND]=[214,178,104]; COL[WATER]=[54,116,214]; COL[STONE]=[124,128,138];
+COL[PLANT]=[76,175,80];  COL[FIRE]=[255,112,26];  COL[OIL]=[92,74,48];
+COL[LAVA]=[255,72,30];   COL[SMOKE]=[92,98,110];  COL[STEAM]=[176,196,214];
+
+const cv=document.getElementById("c"), ctx=cv.getContext("2d",{alpha:false});
+const CELL=3;
+let W,H,g,life,tint,moved,img,data;
+
+function resize(){
+  const r=document.getElementById("stage").getBoundingClientRect();
+  const nW=Math.max(60,Math.floor(r.width/CELL)), nH=Math.max(60,Math.floor(r.height/CELL));
+  const og=g,oW=W,oH=H;
+  W=nW;H=nH;
+  cv.width=W;cv.height=H;
+  g=new Uint8Array(W*H); life=new Uint8Array(W*H);
+  tint=new Uint8Array(W*H); moved=new Uint8Array(W*H);
+  for(let i=0;i<tint.length;i++) tint[i]=(Math.random()*255)|0;
+  if(og){
+    for(let y=0;y<Math.min(oH,H);y++) for(let x=0;x<Math.min(oW,W);x++) g[y*W+x]=og[y*oW+x];
+  }
+  img=ctx.createImageData(W,H); data=img.data;
+  for(let i=3;i<data.length;i+=4) data[i]=255;
+}
+addEventListener("resize",resize);
+
+const idx=(x,y)=>y*W+x;
+const inb=(x,y)=>x>=0&&x<W&&y>=0&&y<H;
+function swap(a,b){
+  const t=g[a];g[a]=g[b];g[b]=t;
+  const l=life[a];life[a]=life[b];life[b]=l;
+  const n=tint[a];tint[a]=tint[b];tint[b]=n;
+  moved[a]=1;moved[b]=1;
+}
+function set(i,v,l){ g[i]=v; life[i]=l||0; tint[i]=(Math.random()*255)|0; moved[i]=1; }
+
+const isLiquid=v=>v===WATER||v===OIL||v===LAVA;
+const isGas=v=>v===SMOKE||v===STEAM||v===FIRE;
+
+function step(){
+  moved.fill(0);
+  for(let y=H-1;y>=0;y--){
+    const l2r=Math.random()<0.5;
+    for(let k=0;k<W;k++){
+      const x=l2r?k:W-1-k;
+      const i=idx(x,y), v=g[i];
+      if(v===EMPTY||v===STONE||moved[i]) continue;
+
+      if(v===SAND){
+        const d=inb(x,y+1)?idx(x,y+1):-1;
+        if(d>=0&&(g[d]===EMPTY||isLiquid(g[d])||isGas(g[d]))){swap(i,d);continue}
+        const dir=Math.random()<0.5?-1:1;
+        for(const dx of [dir,-dir]){
+          if(!inb(x+dx,y+1))continue;
+          const j=idx(x+dx,y+1);
+          if(g[j]===EMPTY||isLiquid(g[j])){swap(i,j);break}
+        }
+        continue;
+      }
+
+      if(isLiquid(v)){
+        if(v===LAVA){
+          let hit=false;
+          for(const[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]]){
+            if(!inb(x+dx,y+dy))continue;
+            const j=idx(x+dx,y+dy);
+            if(g[j]===WATER){set(j,STEAM,60+((Math.random()*40)|0));set(i,STONE);hit=true;break}
+            if(g[j]===PLANT||g[j]===OIL) set(j,FIRE,24+((Math.random()*26)|0));
+          }
+          if(hit)continue;
+          if(Math.random()<0.45)continue;
+        }
+        if(v===OIL||v===WATER){
+          for(const[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]]){
+            if(!inb(x+dx,y+dy))continue;
+            const j=idx(x+dx,y+dy);
+            if(v===WATER&&g[j]===FIRE) set(j,SMOKE,50+((Math.random()*40)|0));
+            if(v===WATER&&g[j]===PLANT&&Math.random()<0.004) set(i,PLANT);
+          }
+          if(g[i]!==v)continue;
+        }
+        const d=inb(x,y+1)?idx(x,y+1):-1;
+        if(d>=0){
+          if(g[d]===EMPTY||isGas(g[d])){swap(i,d);continue}
+          if(v===WATER&&g[d]===OIL){swap(i,d);continue}
+          if(v===LAVA&&(g[d]===WATER||g[d]===OIL)){swap(i,d);continue}
+        }
+        const dir=Math.random()<0.5?-1:1;
+        let done=false;
+        for(const dx of [dir,-dir]){
+          if(!inb(x+dx,y+1))continue;
+          const j=idx(x+dx,y+1);
+          if(g[j]===EMPTY||isGas(g[j])){swap(i,j);done=true;break}
+        }
+        if(done)continue;
+        const reach=v===LAVA?2:5;
+        for(let s=1;s<=reach;s++){
+          const nx=x+dir*s;
+          if(!inb(nx,y))break;
+          const j=idx(nx,y);
+          if(g[j]!==EMPTY)break;
+          if(s===reach||g[idx(nx,y+1)]!==EMPTY||!inb(nx,y+1)){swap(i,j);break}
+        }
+        continue;
+      }
+
+      if(v===FIRE){
+        for(const[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]]){
+          if(!inb(x+dx,y+dy))continue;
+          const j=idx(x+dx,y+dy);
+          if(g[j]===PLANT&&Math.random()<0.3) set(j,FIRE,20+((Math.random()*24)|0));
+          else if(g[j]===OIL&&Math.random()<0.18) set(j,FIRE,26+((Math.random()*30)|0));
+        }
+        if(--life[i]<=0){ set(i, Math.random()<0.55?SMOKE:EMPTY, 40+((Math.random()*40)|0)); continue }
+        const dx=(Math.random()*3|0)-1;
+        if(inb(x+dx,y-1)){
+          const j=idx(x+dx,y-1);
+          if(g[j]===EMPTY||g[j]===SMOKE){swap(i,j)}
+        }
+        continue;
+      }
+
+      if(v===PLANT){
+        if(Math.random()<0.06){
+          const dx=(Math.random()*3|0)-1, dy=(Math.random()*3|0)-1;
+          if(inb(x+dx,y+dy)){
+            const j=idx(x+dx,y+dy);
+            if(g[j]===WATER) set(j,PLANT);
+          }
+        }
+        continue;
+      }
+
+      if(v===SMOKE||v===STEAM){
+        if(--life[i]<=0){ set(i, v===STEAM?WATER:EMPTY); continue }
+        const dx=(Math.random()*3|0)-1;
+        if(inb(x+dx,y-1)){
+          const j=idx(x+dx,y-1);
+          if(g[j]===EMPTY){swap(i,j);continue}
+        }
+        const sx=Math.random()<0.5?-1:1;
+        if(inb(x+sx,y)){
+          const j=idx(x+sx,y);
+          if(g[j]===EMPTY)swap(i,j);
+        }
+      }
+    }
+  }
+}
+
+function draw(){
+  for(let i=0,p=0;i<g.length;i++,p+=4){
+    const v=g[i];
+    if(v===EMPTY){ data[p]=13;data[p+1]=15;data[p+2]=20; continue }
+    const c=COL[v];
+    let f=0.86+(tint[i]/255)*0.28;
+    if(v===FIRE) f=0.75+Math.random()*0.5;
+    if(v===LAVA) f=0.8+Math.random()*0.35;
+    if(v===SMOKE||v===STEAM) f=0.6+(life[i]/100)*0.6;
+    data[p]=Math.min(255,c[0]*f)|0;
+    data[p+1]=Math.min(255,c[1]*f)|0;
+    data[p+2]=Math.min(255,c[2]*f)|0;
+  }
+  ctx.putImageData(img,0,0);
+}
+
+let cur=SAND, brush=6, down=false, px=null, py=null;
+function paint(x,y){
+  const r=brush;
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
+    if(dx*dx+dy*dy>r*r)continue;
+    const nx=x+dx, ny=y+dy;
+    if(!inb(nx,ny))continue;
+    const i=idx(nx,ny);
+    if(cur===EMPTY){ g[i]=EMPTY;life[i]=0; continue }
+    if(g[i]!==EMPTY&&cur!==FIRE&&Math.random()<0.85)continue;
+    if(cur===SAND&&Math.random()<0.35)continue;
+    set(i,cur, cur===FIRE?(24+(Math.random()*26|0)):0);
+  }
+}
+function line(x0,y0,x1,y1){
+  const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0));
+  for(let s=0;s<=n;s++) paint(Math.round(x0+(x1-x0)*s/n), Math.round(y0+(y1-y0)*s/n));
+}
+function pos(e){
+  const r=cv.getBoundingClientRect();
+  return [Math.floor((e.clientX-r.left)/r.width*W), Math.floor((e.clientY-r.top)/r.height*H)];
+}
+const hint=document.getElementById("hint");
+cv.addEventListener("pointerdown",e=>{
+  cv.setPointerCapture(e.pointerId); down=true; hint.style.opacity=0;
+  const[x,y]=pos(e); px=x;py=y; paint(x,y);
+});
+cv.addEventListener("pointermove",e=>{
+  if(!down)return;
+  const[x,y]=pos(e); line(px,py,x,y); px=x;py=y;
+});
+addEventListener("pointerup",()=>{down=false});
+addEventListener("pointercancel",()=>{down=false});
+
+const matsEl=document.getElementById("mats");
+MATS.forEach((m,n)=>{
+  const b=document.createElement("button");
+  b.className="m"; b.setAttribute("aria-pressed", m.id===SAND);
+  b.innerHTML=`<span class="dot" style="background:rgb(${m.col})"></span>${m.name}`;
+  b.onclick=()=>{
+    cur=m.id;
+    [...matsEl.children].forEach(c=>c.setAttribute("aria-pressed","false"));
+    b.setAttribute("aria-pressed","true");
+  };
+  matsEl.appendChild(b);
+  addEventListener("keydown",e=>{ if(e.key===String(n+1)) b.click() });
+});
+document.getElementById("brush").oninput=e=>brush=+e.target.value;
+document.getElementById("clear").onclick=()=>{g.fill(0);life.fill(0)};
+
+resize();
+(function loop(){ step(); draw(); requestAnimationFrame(loop) })();
+</script>
+</body>
+</html>

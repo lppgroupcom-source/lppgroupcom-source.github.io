@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Drift Zone — Multiplayer</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#111; overflow:hidden; }
+canvas { display:block; }
+.modal { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+  background:rgba(0,0,0,0.75); z-index:10; }
+.box { background:#1a1e22; border:2px solid #4a7a5a; border-radius:12px;
+  padding:28px 32px; width:340px; color:#f0ead0; font-family:'Courier New',monospace; }
+.box h2 { font-size:20px; color:#f4cc5a; margin-bottom:18px; text-align:center; letter-spacing:3px; }
+.tabs { display:flex; gap:6px; margin-bottom:14px; }
+.tab { flex:1; padding:7px 0; border:1.5px solid #2a4a3a; background:#0e1612; color:#3a6a4a;
+  border-radius:5px; cursor:pointer; font-family:inherit; font-size:13px; }
+.tab.on { background:#2a5a3a; color:#f0ead0; border-color:#6aaa7a; }
+input[type=text] { width:100%; padding:9px; background:#080e0c; color:#f4cc5a;
+  border:2px solid #2a4a3a; border-radius:6px; font-size:22px; text-align:center;
+  letter-spacing:5px; font-family:inherit; margin-bottom:10px; outline:none; }
+.btn { width:100%; padding:10px; background:#2a5a3a; color:#f0ead0; border:1.5px solid #6aaa7a;
+  border-radius:6px; cursor:pointer; font-size:14px; font-family:inherit; letter-spacing:1px; }
+.btn:hover { background:#3a7a4a; }
+.btn.red { background:#4a2020; border-color:#8a3030; }
+.btn.red:hover { background:#6a2a2a; }
+.plist { display:flex; flex-direction:column; gap:4px; margin-bottom:14px; }
+.prow { display:flex; align-items:center; gap:8px; padding:5px 10px;
+  background:#0a1210; border-radius:4px; font-size:12px; }
+.dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; }
+.hint { font-size:11px; color:#3a5a4a; margin-bottom:14px; line-height:1.6; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+
+const C = document.getElementById('c');
+const ctx = C.getContext('2d');
+function resize() { C.width = window.innerWidth; C.height = window.innerHeight; }
+window.addEventListener('resize', resize); resize();
+
+const WW = 2400, WH = 1600;
+const ROAD_W = 140;
+
+const CP = [
+  {x:1200,y:180}, {x:1700,y:220}, {x:1950,y:450},
+  {x:1900,y:800}, {x:1650,y:1050},{x:1200,y:1150},
+  {x:800, y:1200},{x:400, y:1100},{x:150, y:850},
+  {x:180, y:500}, {x:400, y:250}, {x:750, y:180},
+];
+const N = CP.length;
+
+function catmull(p0,p1,p2,p3,t){
+  const t2=t*t, t3=t2*t;
+  return {
+    x:.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+    y:.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3),
+  };
+}
+
+const STEPS = 24;
+const track = [];
+for(let i=0;i<N;i++){
+  const p0=CP[(i-1+N)%N],p1=CP[i],p2=CP[(i+1)%N],p3=CP[(i+2)%N];
+  for(let s=0;s<STEPS;s++) track.push(catmull(p0,p1,p2,p3,s/STEPS));
+}
+const TN = track.length;
+
+const trackOuter=[], trackInner=[];
+for(let i=0;i<TN;i++){
+  const a=track[(i+1)%TN], b=track[(i-1+TN)%TN];
+  const dx=a.x-b.x, dy=a.y-b.y, len=Math.hypot(dx,dy)||1;
+  const nx=-dy/len, ny=dx/len;
+  trackOuter.push({x:track[i].x+nx*ROAD_W, y:track[i].y+ny*ROAD_W});
+  trackInner.push({x:track[i].x-nx*ROAD_W, y:track[i].y-ny*ROAD_W});
+}
+
+const SF = track[0];
+const SF_NEXT = track[3];
+const SF_DIR = {x:SF_NEXT.x-SF.x, y:SF_NEXT.y-SF.y};
+
+const MAX_SPEED=650, MAX_REV=180, ACCEL=380, BRAKE=600, DECEL=200;
+const TURN=2.9, GRIP=0.88, DRIFT_GRIP=0.65, NITRO_BOOST=300;
+
+const COLORS=['#e83030','#3060d8','#f4cc10','#28b838','#c030c0','#30c8d8','#ff8800','#ff60a0'];
+const myColor = COLORS[Math.floor(Math.random()*COLORS.length)];
+const myId = 'car_'+Math.random().toString(36).slice(2,8);
+
+const car = {
+  x:SF.x, y:SF.y+60, angle:0,
+  speed:0, vx:0, vy:0,
+  drifting:false, nitro:100,
+  laps:0, lapTime:0, bestLap:Infinity,
+  lastSFSign:null,
+};
+
+const skids = [];
+
+const keys={};
+window.addEventListener('keydown',e=>{
+  keys[e.key]=true;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  if(e.key==='m'||e.key==='M') modalOpen ? closeModal() : openModal();
+  if(e.key==='Escape') closeModal();
+});
+window.addEventListener('keyup',e=>{ keys[e.key]=false; });
+
+let camX=car.x, camY=car.y;
+
+let lastT=performance.now();
+
+function update(dt){
+  const up    = keys['ArrowUp']||keys['w']||keys['W'];
+  const down  = keys['ArrowDown']||keys['s']||keys['S'];
+  const left  = keys['ArrowLeft']||keys['a']||keys['A'];
+  const right = keys['ArrowRight']||keys['d']||keys['D'];
+  const boost = (keys['Shift']||keys['z']||keys['Z']) && car.nitro>0;
+  const hand  = keys[' '];
+
+  if(up){
+    car.speed = Math.min(car.speed+(ACCEL+(boost?NITRO_BOOST:0))*dt, MAX_SPEED);
+    if(boost) car.nitro=Math.max(0,car.nitro-dt*50);
+  } else if(down){
+    car.speed = Math.max(car.speed-BRAKE*dt, -MAX_REV);
+  } else {
+    const d = car.speed>0?-1:1;
+    car.speed += d*DECEL*dt;
+    if(Math.abs(car.speed)<2) car.speed=0;
+  }
+  if(!boost) car.nitro=Math.min(100,car.nitro+dt*18);
+
+  const sf = Math.min(Math.abs(car.speed)/MAX_SPEED,1);
+  const rev = car.speed<0?-1:1;
+  if(left)  car.angle -= TURN*sf*rev*dt;
+  if(right) car.angle += TURN*sf*rev*dt;
+
+  car.drifting = hand && Math.abs(car.speed)>120;
+  const grip = car.drifting ? DRIFT_GRIP : GRIP;
+
+  const hx=Math.sin(car.angle)*car.speed, hy=-Math.cos(car.angle)*car.speed;
+  car.vx = car.vx*(1-grip)+hx*grip;
+  car.vy = car.vy*(1-grip)+hy*grip;
+
+  car.x = Math.max(20,Math.min(WW-20, car.x+car.vx*dt));
+  car.y = Math.max(20,Math.min(WH-20, car.y+car.vy*dt));
+
+  if(car.drifting && Math.abs(car.speed)>80) {
+    skids.push({x:car.x,y:car.y,age:0});
+    if(skids.length>400) skids.shift();
+  }
+  skids.forEach(s=>s.age+=dt);
+
+  const dx=car.x-SF.x, dy=car.y-SF.y;
+  const along=dx*SF_DIR.x+dy*SF_DIR.y;
+  const sign=along>0?1:-1;
+  if(car.lastSFSign!==null && sign!==car.lastSFSign && Math.hypot(dx,dy)<ROAD_W*1.2){
+    if(sign>0 && car.speed>50){
+      car.laps++;
+      const lt=car.lapTime;
+      if(lt>2){
+        if(lt<car.bestLap) car.bestLap=lt;
+        lastLapMsg=`Lap ${car.laps-1}: ${lt.toFixed(2)}s${lt===car.bestLap?' ⭐':''}`;
+        lastLapMsgTimer=4;
+      }
+      car.lapTime=0;
+    }
+  }
+  car.lastSFSign=sign;
+  car.lapTime+=dt;
+
+  const lookAhead=80;
+  const tx=car.x+Math.sin(car.angle)*lookAhead;
+  const ty=car.y-Math.cos(car.angle)*lookAhead;
+  camX+=(tx-camX)*Math.min(dt*5,1);
+  camY+=(ty-camY)*Math.min(dt*5,1);
+}
+
+let lastLapMsg='', lastLapMsgTimer=0;
+
+function w2s(wx,wy){ return {x:wx-camX+C.width/2, y:wy-camY+C.height/2}; }
+
+function drawTrack(){
+
+  ctx.fillStyle='#2a5a1e';
+  ctx.fillRect(0,0,C.width,C.height);
+
+  ctx.beginPath();
+  trackOuter.forEach((p,i)=>{ const s=w2s(p.x,p.y); i===0?ctx.moveTo(s.x,s.y):ctx.lineTo(s.x,s.y); });
+  ctx.closePath();
+  ctx.fillStyle='rgba(0,0,0,0.25)';
+  ctx.fill();
+
+  ctx.beginPath();
+  trackOuter.forEach((p,i)=>{ const s=w2s(p.x,p.y); i===0?ctx.moveTo(s.x,s.y):ctx.lineTo(s.x,s.y); });
+  ctx.closePath();
+  ctx.fillStyle='#3a3a3a';
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  trackOuter.forEach((p,i)=>{ const s=w2s(p.x,p.y); i===0?ctx.moveTo(s.x,s.y):ctx.lineTo(s.x,s.y); });
+  ctx.closePath();
+  ctx.clip();
+  ctx.beginPath();
+  trackInner.forEach((p,i)=>{ const s=w2s(p.x,p.y); i===0?ctx.moveTo(s.x,s.y):ctx.lineTo(s.x,s.y); });
+  ctx.closePath();
+  ctx.fillStyle='#2a5a1e';
+  ctx.fill();
+  ctx.restore();
+
+  for(let i=0;i<TN;i+=3){
+    const p=w2s(trackOuter[i].x, trackOuter[i].y);
+    const q=w2s(trackOuter[(i+1)%TN].x, trackOuter[(i+1)%TN].y);
+    ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y);
+    ctx.strokeStyle=i%6<3?'#dd2222':'#eeeeee';
+    ctx.lineWidth=6; ctx.stroke();
+  }
+  for(let i=0;i<TN;i+=3){
+    const p=w2s(trackInner[i].x, trackInner[i].y);
+    const q=w2s(trackInner[(i+1)%TN].x, trackInner[(i+1)%TN].y);
+    ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y);
+    ctx.strokeStyle=i%6<3?'#dd2222':'#eeeeee';
+    ctx.lineWidth=6; ctx.stroke();
+  }
+
+  ctx.setLineDash([25,20]);
+  ctx.beginPath();
+  track.forEach((p,i)=>{ const s=w2s(p.x,p.y); i===0?ctx.moveTo(s.x,s.y):ctx.lineTo(s.x,s.y); });
+  ctx.closePath();
+  ctx.strokeStyle='rgba(255,255,255,0.2)';
+  ctx.lineWidth=2; ctx.stroke();
+  ctx.setLineDash([]);
+
+  const sf=w2s(SF.x,SF.y);
+  const sfN=w2s(trackOuter[0].x,trackOuter[0].y);
+  const sfI=w2s(trackInner[0].x,trackInner[0].y);
+  ctx.save();
+  ctx.strokeStyle='#ffffff';
+  ctx.lineWidth=4;
+  ctx.setLineDash([8,8]);
+  ctx.beginPath(); ctx.moveTo(sfI.x,sfI.y); ctx.lineTo(sfN.x,sfN.y); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  skids.forEach(s=>{
+    const p=w2s(s.x,s.y);
+    ctx.fillStyle=`rgba(30,20,10,${Math.max(0,0.35-s.age*0.06)})`;
+    ctx.beginPath(); ctx.arc(p.x,p.y,5,0,Math.PI*2); ctx.fill();
+  });
+}
+
+function drawCar(wx,wy,angle,color,isPlayer,speed){
+  const {x,y}=w2s(wx,wy);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  const W=20,H=36;
+
+  ctx.fillStyle='rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(2,3,W*.6,H*.45,0,0,Math.PI*2); ctx.fill();
+
+  ctx.fillStyle=color;
+  ctx.beginPath(); ctx.roundRect(-W/2,-H/2,W,H,4); ctx.fill();
+
+  ctx.fillStyle='rgba(255,255,255,0.18)';
+  ctx.beginPath(); ctx.roundRect(-W/2,-H/2,W/2,H,4); ctx.fill();
+
+  ctx.fillStyle='rgba(160,210,255,0.75)';
+  ctx.fillRect(-W/2+3,-H/2+4,W-6,10);
+
+  ctx.fillStyle='rgba(160,210,255,0.5)';
+  ctx.fillRect(-W/2+3,H/2-12,W-6,7);
+
+  ctx.fillStyle='#111';
+  [[-W/2-3,-H/2+4],[W/2-3,-H/2+4],[-W/2-3,H/2-12],[W/2-3,H/2-12]].forEach(([wx,wy])=>{
+    ctx.fillRect(wx,wy,5,9);
+    ctx.fillStyle='#555'; ctx.fillRect(wx+1,wy+2,3,5); ctx.fillStyle='#111';
+  });
+
+  if(isPlayer){
+    ctx.strokeStyle='rgba(255,255,255,0.8)';
+    ctx.lineWidth=2;
+    ctx.beginPath(); ctx.roundRect(-W/2-3,-H/2-3,W+6,H+6,6); ctx.stroke();
+  }
+
+  if(Math.abs(speed)>400){
+    ctx.strokeStyle='rgba(255,255,255,0.15)';
+    ctx.lineWidth=1.5;
+    for(let i=-1;i<=1;i++){
+      ctx.beginPath(); ctx.moveTo(i*6,H/2+2); ctx.lineTo(i*6,H/2+14); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawMinimap(){
+  const MX=C.width-150, MY=C.height-120, MW=130, MH=100;
+  ctx.fillStyle='rgba(0,0,0,0.55)';
+  ctx.fillRect(MX-4,MY-4,MW+8,MH+8);
+  ctx.strokeStyle='#3a5a3a'; ctx.lineWidth=1;
+  ctx.strokeRect(MX-4,MY-4,MW+8,MH+8);
+
+  const scx=MW/(WW), scy=MH/(WH);
+  ctx.beginPath();
+  track.forEach((p,i)=>{
+    const mx=MX+p.x*scx, my=MY+p.y*scy;
+    i===0?ctx.moveTo(mx,my):ctx.lineTo(mx,my);
+  });
+  ctx.closePath();
+  ctx.strokeStyle='#6a6a6a'; ctx.lineWidth=5; ctx.stroke();
+  ctx.strokeStyle='#4a4a4a'; ctx.lineWidth=3; ctx.stroke();
+
+  for(const rp of Object.values(remotePlayers)){
+    ctx.fillStyle=rp.color||'#aaa';
+    ctx.beginPath(); ctx.arc(MX+rp.x*scx, MY+rp.y*scy, 3, 0, Math.PI*2); ctx.fill();
+  }
+
+  ctx.fillStyle=myColor;
+  ctx.beginPath(); ctx.arc(MX+car.x*scx, MY+car.y*scy, 4, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.stroke();
+}
+
+function drawHUD(){
+
+  const spd=Math.round(Math.abs(car.speed/MAX_SPEED)*240);
+  ctx.fillStyle='rgba(0,0,0,0.55)';
+  ctx.beginPath(); ctx.roundRect(C.width-170,C.height-90,160,80,8); ctx.fill();
+  ctx.fillStyle=car.drifting?'#f4cc10':spd>180?'#f84820':'#f0ead0';
+  ctx.font='bold 44px "Courier New"';
+  ctx.textAlign='right';
+  ctx.fillText(spd,C.width-20,C.height-22);
+  ctx.fillStyle='#888'; ctx.font='11px "Courier New"';
+  ctx.fillText('KM/H',C.width-20,C.height-8);
+
+  ctx.fillStyle='rgba(0,0,0,0.55)';
+  ctx.beginPath(); ctx.roundRect(18,C.height-52,160,34,6); ctx.fill();
+  const nw=Math.max(0,(car.nitro/100)*150);
+  const nc=car.nitro<25?'#f83030':car.nitro<60?'#f4cc10':'#20d8f8';
+  ctx.fillStyle=nc;
+  ctx.beginPath(); ctx.roundRect(22,C.height-47,nw,24,4); ctx.fill();
+  ctx.fillStyle='#aaa'; ctx.font='11px "Courier New"'; ctx.textAlign='left';
+  ctx.fillText('NITRO [Shift/Z]',20,C.height-56);
+
+  if(car.laps>0||car.lapTime>0){
+    ctx.fillStyle='rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.roundRect(18,18,200,car.bestLap<Infinity?68:44,8); ctx.fill();
+    ctx.fillStyle='#f4cc5a'; ctx.font='bold 15px "Courier New"'; ctx.textAlign='left';
+    ctx.fillText(`LAP ${car.laps+1}   ${car.lapTime.toFixed(1)}s`,26,38);
+    if(car.bestLap<Infinity){
+      ctx.fillStyle='#8db04a'; ctx.font='12px "Courier New"';
+      ctx.fillText(`BEST: ${car.bestLap.toFixed(2)}s`,26,56);
+    }
+  }
+
+  if(lastLapMsgTimer>0){
+    const a=Math.min(1,lastLapMsgTimer/0.5);
+    ctx.fillStyle=`rgba(0,0,0,${a*0.6})`;
+    ctx.beginPath(); ctx.roundRect(C.width/2-160,C.height/2-30,320,50,8); ctx.fill();
+    ctx.fillStyle=`rgba(244,204,90,${a})`; ctx.font='bold 20px "Courier New"';
+    ctx.textAlign='center'; ctx.fillText(lastLapMsg,C.width/2,C.height/2+5);
+  }
+
+  if(roomJoined){
+    ctx.fillStyle='rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.roundRect(18,C.height-92,200,34,6); ctx.fill();
+    ctx.fillStyle='#8db04a'; ctx.font='13px "Courier New"'; ctx.textAlign='left';
+    ctx.fillText('🏎 ROOM: '+roomCode,26,C.height-69);
+    const rcount=Object.keys(remotePlayers).length;
+    ctx.fillStyle='#4a7a4a'; ctx.font='11px "Courier New"';
+    ctx.fillText(rcount+' other'+(rcount!==1?'s':''),26,C.height-55);
+  } else {
+    ctx.fillStyle='rgba(255,255,255,0.3)'; ctx.font='12px "Courier New"'; ctx.textAlign='center';
+    ctx.fillText('[M] Multiplayer  WASD/Arrows=Drive  Space=Handbrake',C.width/2,C.height-10);
+  }
+
+  if(car.drifting){
+    ctx.fillStyle='rgba(244,204,10,0.9)'; ctx.font='bold 16px "Courier New"';
+    ctx.textAlign='center';
+    ctx.fillText('D R I F T',C.width/2,60);
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,C.width,C.height);
+  drawTrack();
+
+  for(const [id,rp] of Object.entries(remotePlayers)){
+    drawCar(rp.x,rp.y,rp.angle,rp.color||'#aaa',false,rp.speed||0);
+
+    const {x,y}=w2s(rp.x,rp.y);
+    ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.font='11px "Courier New"'; ctx.textAlign='center';
+    ctx.fillText(id.slice(-4),x,y-28);
+  }
+
+  drawCar(car.x,car.y,car.angle,myColor,true,car.speed);
+
+  drawMinimap();
+  drawHUD();
+}
+
+let ws=null, roomCode='', roomJoined=false;
+const remotePlayers={};
+let lastBcast=0, modalOpen=false, modalTab='join', modalInput='';
+
+function openModal(){
+  if(modalOpen) return;
+  modalOpen=true; renderModal();
+}
+function closeModal(){
+  modalOpen=false;
+  const m=document.getElementById('mp-modal');
+  if(m) m.remove();
+}
+function renderModal(){
+  let m=document.getElementById('mp-modal');
+  if(m) m.remove();
+  const el=document.createElement('div');
+  el.id='mp-modal'; el.className='modal';
+  el.innerHTML=roomJoined?`
+    <div class="box">
+      <h2>🏎 MULTIPLAYER</h2>
+      <div style="text-align:center;margin-bottom:14px">
+        <div style="font-size:10px;color:#3a5a4a;letter-spacing:2px;margin-bottom:6px">ROOM CODE — SHARE THIS</div>
+        <div style="font-size:30px;color:#f4cc5a;letter-spacing:6px">${roomCode}</div>
+      </div>
+      <div class="plist">
+        <div class="prow"><span class="dot" style="background:${myColor}"></span><span>You (${myId.slice(-4)})</span></div>
+        ${Object.entries(remotePlayers).map(([id,rp])=>`<div class="prow"><span class="dot" style="background:${rp.color||'#aaa'}"></span><span>${id.slice(-4)}</span></div>`).join('')}
+      </div>
+      <button class="btn red" onclick="leaveRoom()">Leave Room</button>
+    </div>
+  `:`
+    <div class="box">
+      <h2>🏎 MULTIPLAYER</h2>
+      <div class="tabs">
+        <button class="tab ${modalTab==='join'?'on':''}" onclick="setTab('join')">Join Room</button>
+        <button class="tab ${modalTab==='create'?'on':''}" onclick="setTab('create')">Create Room</button>
+      </div>
+      ${modalTab==='join'?`
+        <div class="hint">Enter a friend's room code:</div>
+        <input type="text" id="rcode" value="${modalInput}" placeholder="ABC123" maxlength="8"
+          oninput="modalInput=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"
+          onkeydown="if(event.key==='Enter'){event.stopPropagation();joinRoom(modalInput);}">
+        <button class="btn" onmousedown="event.preventDefault()" onclick="event.stopPropagation();joinRoom(modalInput)">Join Room</button>
+      `:`
+        <div class="hint">Generates a random room code.<br>Share it with friends to race together.</div>
+        <button class="btn" onmousedown="event.preventDefault()" onclick="event.stopPropagation();createRoom()">Create &amp; Join Room</button>
+      `}
+    </div>
+  `;
+  el.addEventListener('click',e=>{ if(e.target===el) closeModal(); });
+  document.body.appendChild(el);
+}
+
+window.setTab=t=>{ modalTab=t; renderModal(); };
+window.joinRoom=function(code){
+  if(!code.trim()) return;
+  const room=code.trim().toUpperCase();
+  if(ws){ try{ws.close();}catch(e){} }
+  const proto=location.protocol==='https:'?'wss:':'ws:';
+  const host=location.host||'localhost:8765';
+  ws=new WebSocket(proto+'//'+host+'/mp');
+  ws.onopen=()=>{
+    ws.send(JSON.stringify({type:'join',room,id:myId,color:myColor}));
+    roomCode=room; roomJoined=true; closeModal();
+  };
+  ws.onmessage=e=>{
+    try{
+      const msg=JSON.parse(e.data);
+      if(msg.type==='pos') remotePlayers[msg.id]=msg;
+      else if(msg.type==='left') delete remotePlayers[msg.id];
+    }catch(err){}
+  };
+  ws.onclose=()=>{ roomJoined=false; for(const k in remotePlayers) delete remotePlayers[k]; };
+  ws.onerror=()=>{ alert('❌ Connection failed.\nOpen via http://localhost:8765/drift-zone.html'); };
+};
+window.createRoom=function(){
+  const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code='';
+  for(let i=0;i<6;i++) code+=c[Math.floor(Math.random()*c.length)];
+  joinRoom(code);
+};
+window.leaveRoom=function(){
+  if(ws){ if(ws.readyState===1) ws.send(JSON.stringify({type:'leave'})); ws.close(); }
+  roomJoined=false; for(const k in remotePlayers) delete remotePlayers[k]; closeModal();
+};
+
+function loop(now){
+  const dt=Math.min((now-lastT)/1000,.05); lastT=now;
+  if(!modalOpen) update(dt);
+  if(lastLapMsgTimer>0) lastLapMsgTimer-=dt;
+  draw();
+  if(roomJoined&&ws&&ws.readyState===1&&now-lastBcast>50){
+    lastBcast=now;
+    ws.send(JSON.stringify({type:'pos',id:myId,color:myColor,
+      x:car.x,y:car.y,angle:car.angle,speed:car.speed}));
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

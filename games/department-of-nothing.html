@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Department of Nothing — Queue Terminal</title>
+<style>
+  :root{
+    --wall:#D6D0C0;
+    --panel:#E7E2D5;
+    --laminate:#A99C82;
+    --ink:#2E2C26;
+    --faded:#7C7566;
+    --stripe:#4A5C6B;
+    --deny:#8C463C;
+    --tape:#F5F1E5;
+    --line:#B9B19C;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--wall);
+    background-image:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.018) 0 1px, transparent 1px 4px);
+    color:var(--ink);
+    font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size:15px;
+    line-height:1.45;
+    display:flex;
+    justify-content:center;
+    padding:22px 14px 40px;
+  }
+  .board{
+    width:100%;
+    max-width:880px;
+    background:var(--panel);
+    border:1px solid var(--line);
+    box-shadow:0 1px 0 #fff inset, 0 6px 0 rgba(0,0,0,.06);
+  }
+
+  
+  header{
+    border-bottom:3px double var(--line);
+    padding:14px 18px 12px;
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    gap:16px;
+    flex-wrap:wrap;
+  }
+  .dept{
+    font-family:"Arial Narrow","Helvetica Neue",Arial,sans-serif;
+    font-weight:700;
+    font-size:13px;
+    letter-spacing:.32em;
+    text-transform:uppercase;
+    color:var(--stripe);
+  }
+  .dept small{
+    display:block;
+    letter-spacing:.14em;
+    font-weight:400;
+    font-size:10px;
+    color:var(--faded);
+    margin-top:3px;
+  }
+  .counter{text-align:right}
+  .counter .lbl{
+    font-size:9px;letter-spacing:.28em;text-transform:uppercase;color:var(--faded);
+  }
+  .counter .num{
+    font-family:"Courier New",Courier,monospace;
+    font-size:40px;font-weight:700;letter-spacing:.06em;
+    line-height:1;
+    color:var(--ink);
+  }
+  .clock{
+    font-family:"Courier New",Courier,monospace;
+    font-size:11px;color:var(--faded);letter-spacing:.08em;
+  }
+
+  
+  .grid{display:grid;grid-template-columns:1fr 232px}
+  @media (max-width:700px){.grid{grid-template-columns:1fr}}
+  .main{padding:26px 22px 20px;border-right:1px solid var(--line)}
+  @media (max-width:700px){.main{border-right:none;border-bottom:1px solid var(--line)}}
+
+  .instruction{
+    font-size:12px;letter-spacing:.06em;color:var(--faded);
+    text-transform:uppercase;margin:0 0 16px;
+  }
+
+  .btn{
+    display:block;width:100%;
+    font-family:"Arial Narrow","Helvetica Neue",Arial,sans-serif;
+    font-weight:700;font-size:30px;letter-spacing:.34em;text-transform:uppercase;
+    padding:30px 10px;
+    color:var(--panel);
+    background:var(--stripe);
+    border:1px solid #3a4a57;
+    border-bottom-width:4px;
+    cursor:pointer;
+    text-indent:.34em;
+  }
+  .btn:active:not(:disabled){border-bottom-width:1px;margin-top:3px}
+  .btn:focus-visible{outline:3px solid var(--deny);outline-offset:3px}
+  .btn:disabled{
+    background:var(--laminate);border-color:#8e836d;
+    color:#E7E2D5;cursor:default;
+    font-family:"Courier New",Courier,monospace;
+    font-size:19px;letter-spacing:.16em;text-indent:.16em;font-weight:400;
+  }
+
+  .skip{
+    margin-top:8px;width:100%;
+    background:transparent;border:1px dashed var(--line);
+    color:var(--faded);
+    font-family:inherit;font-size:11px;letter-spacing:.2em;text-transform:uppercase;
+    padding:8px;cursor:pointer;
+  }
+  .skip:hover{color:var(--deny);border-color:var(--deny)}
+
+  .status{
+    min-height:20px;margin:14px 0 20px;
+    font-family:"Courier New",Courier,monospace;font-size:12px;color:var(--deny);
+    letter-spacing:.04em;
+  }
+
+  
+  .prog-head{
+    display:flex;justify-content:space-between;align-items:baseline;
+    font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--faded);
+  }
+  .track{
+    height:9px;background:#CFC8B5;border:1px solid var(--line);margin:6px 0 6px;
+  }
+  .fill{height:100%;background:var(--stripe);width:0%;transition:width .25s linear}
+  .prog-foot{
+    font-family:"Courier New",Courier,monospace;font-size:11px;color:var(--faded);
+    display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  }
+
+  
+  .stats{
+    margin-top:24px;border-top:1px solid var(--line);padding-top:14px;
+    display:grid;grid-template-columns:repeat(4,1fr);gap:12px;
+  }
+  @media (max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat .k{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--faded)}
+  .stat .v{font-family:"Courier New",Courier,monospace;font-size:17px;font-weight:700}
+
+  
+  .tape-wrap{padding:0;background:var(--laminate)}
+  .tape-lbl{
+    font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:#EDE8DA;
+    padding:8px 12px;
+  }
+  .tape{
+    background:var(--tape);
+    height:340px;overflow:hidden;
+    margin:0 10px 10px;
+    padding:10px 10px 14px;
+    font-family:"Courier New",Courier,monospace;
+    font-size:11px;line-height:1.65;color:#4a4638;
+    display:flex;flex-direction:column;justify-content:flex-end;
+    border-top:1px solid #ddd7c6;
+    -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 46px);
+            mask-image:linear-gradient(to bottom, transparent 0, #000 46px);
+  }
+  .tape div{white-space:pre-wrap}
+  .tape .t{color:#9a927e}
+
+  
+  .ach{padding:16px 22px 22px;border-top:1px solid var(--line)}
+  .ach h2{
+    margin:0 0 10px;font-size:10px;letter-spacing:.24em;text-transform:uppercase;
+    color:var(--faded);font-weight:700;
+  }
+  .ach ul{list-style:none;margin:0;padding:0;
+    display:grid;grid-template-columns:repeat(2,1fr);gap:4px 20px}
+  @media (max-width:600px){.ach ul{grid-template-columns:1fr}}
+  .ach li{
+    font-family:"Courier New",Courier,monospace;font-size:11.5px;
+    color:#A9A292;display:flex;gap:8px;
+  }
+  .ach li.got{color:var(--ink)}
+  .ach li .box{width:11px;flex:0 0 11px}
+
+  footer{
+    border-top:1px solid var(--line);padding:10px 22px 14px;
+    font-size:10px;color:var(--faded);letter-spacing:.04em;
+    display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  }
+  .fine{cursor:help;text-decoration:underline dotted;text-underline-offset:2px}
+
+  
+  .overlay{
+    position:fixed;inset:0;background:rgba(46,44,38,.72);
+    display:none;align-items:center;justify-content:center;padding:20px;z-index:9;
+  }
+  .overlay.on{display:flex}
+  .cert{
+    background:#F7F4EA;border:1px solid var(--line);
+    box-shadow:0 10px 30px rgba(0,0,0,.3);
+    max-width:520px;width:100%;padding:34px 30px 24px;text-align:center;
+    font-family:Georgia,"Times New Roman",serif;
+  }
+  .cert .seal{
+    font-family:"Arial Narrow",Arial,sans-serif;font-size:10px;letter-spacing:.3em;
+    text-transform:uppercase;color:var(--stripe);
+  }
+  .cert h3{font-size:23px;margin:14px 0 4px;font-weight:400;letter-spacing:.02em}
+  .cert .rule{height:1px;background:var(--line);margin:16px 40px}
+  .cert p{font-size:13.5px;color:#4a4638;margin:10px 0}
+  .cert .sig{
+    margin-top:22px;font-family:"Courier New",monospace;font-size:10.5px;
+    color:var(--faded);letter-spacing:.06em;
+  }
+  .cert button{
+    margin-top:20px;background:var(--stripe);color:#F7F4EA;border:none;
+    padding:9px 22px;font-family:"Arial Narrow",Arial,sans-serif;
+    letter-spacing:.2em;text-transform:uppercase;font-size:11px;cursor:pointer;
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="board">
+
+  <header>
+    <div class="dept">
+      Department of Nothing
+      <small>Queue Terminal 4 · Window closed · Please remain seated</small>
+    </div>
+    <div class="counter">
+      <div class="lbl">Now serving</div>
+      <div class="num" id="served">0000</div>
+      <div class="clock" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="main">
+      <p class="instruction">Press the button when the button becomes available.</p>
+
+      <button class="btn" id="wait">Wait</button>
+      <button class="skip" id="skip">Skip ahead</button>
+
+      <div class="status" id="status"></div>
+
+      <div class="prog-head">
+        <span>Position in queue</span>
+        <span id="pct">0.0% complete</span>
+      </div>
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <div class="prog-foot">
+        <span id="remaining">1000 remaining</span>
+        <span id="eta">Estimated wait: calculating</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">Presses</div><div class="v" id="s-press">0</div></div>
+        <div class="stat"><div class="k">Time here</div><div class="v" id="s-time">0:00</div></div>
+        <div class="stat"><div class="k">Reaction lag</div><div class="v" id="s-lag">—</div></div>
+        <div class="stat"><div class="k">Productivity</div><div class="v" id="s-prod">0%</div></div>
+      </div>
+    </section>
+
+    <aside class="tape-wrap">
+      <div class="tape-lbl">Activity log</div>
+      <div class="tape" id="tape" aria-live="off"></div>
+    </aside>
+  </div>
+
+  <section class="ach">
+    <h2>Record of attendance</h2>
+    <ul id="ach"></ul>
+  </section>
+
+  <footer>
+    <span>Progress is not saved. It was not considered worth saving.</span>
+    <span class="fine" id="fine" title="You have now read the fine print.">Terms of attendance</span>
+  </footer>
+</main>
+
+<div class="overlay" id="overlay">
+  <div class="cert">
+    <div class="seal">Department of Nothing</div>
+    <h3 id="cert-title">Certificate of Partial Attendance</h3>
+    <div class="rule"></div>
+    <p id="cert-body">This document confirms that the holder was present.</p>
+    <p style="font-size:12px;color:#7C7566" id="cert-detail"></p>
+    <div class="sig">Issued <span id="cert-date"></span> · Not valid for any purpose</div>
+    <button id="cert-close">Return to queue</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var GOAL = 1000;
+
+  var state = {
+    presses: 0,
+    start: Date.now(),
+    ready: false,
+    readyAt: 0,
+    nextAt: 0,
+    lagTotal: 0,
+    cycleTotal: 0,
+    lastPress: Date.now(),
+    idleCredited: false,
+    skipped: false,
+    readFine: false,
+    certShown: false,
+    done: false
+  };
+
+  var el = function(id){ return document.getElementById(id); };
+  var waitBtn = el('wait'), skipBtn = el('skip'), tape = el('tape');
+
+  var NOTHINGS = [
+    "Nothing happened.",
+    "The number advanced by one.",
+    "No change to report.",
+    "A moment passed. It was unremarkable.",
+    "The light overhead continued to hum.",
+    "Somewhere, a form was filed.",
+    "A chair was adjusted by nobody.",
+    "The clock advanced at the usual rate.",
+    "Dust settled at the expected rate.",
+    "A door did not open.",
+    "The plant in the corner remained a plant.",
+    "The queue moved. Barely.",
+    "A pen was located and then set down.",
+    "The carpet held.",
+    "A phone rang in another department."
+  ];
+  var EVENTS = [
+    "NOTICE: A cloud passed the window. No action required.",
+    "NOTICE: The temperature changed by one degree. It changed back.",
+    "NOTICE: Someone coughed. It was not you.",
+    "NOTICE: A stapler was refilled two rooms away.",
+    "NOTICE: The vending machine was restocked with the same items.",
+    "NOTICE: Your file was reviewed and returned unchanged."
+  ];
+
+  function stamp(){
+    var d = new Date();
+    return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2);
+  }
+  function log(msg){
+    var row = document.createElement('div');
+    var t = document.createElement('span');
+    t.className = 't'; t.textContent = stamp()+'  ';
+    row.appendChild(t);
+    row.appendChild(document.createTextNode(msg));
+    tape.appendChild(row);
+    while(tape.children.length > 60) tape.removeChild(tape.firstChild);
+  }
+  function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+
+  var ACH = [
+    {id:'first',  text:'Pressed the button once'},
+    {id:'ten',    text:'Pressed the button ten times'},
+    {id:'skip',   text:'Attempted to skip ahead'},
+    {id:'fine',   text:'Read the terms of attendance'},
+    {id:'five',   text:'Remained for five minutes'},
+    {id:'idle',   text:'Did nothing for one full minute'},
+    {id:'hundred',text:'Pressed the button one hundred times'},
+    {id:'thousand',text:'Completed the queue'}
+  ];
+  var got = {};
+  function renderAch(){
+    var ul = el('ach'); ul.innerHTML='';
+    ACH.forEach(function(a){
+      var li = document.createElement('li');
+      if(got[a.id]) li.className='got';
+      var b = document.createElement('span');
+      b.className='box'; b.textContent = got[a.id] ? '[x]' : '[ ]';
+      li.appendChild(b);
+      li.appendChild(document.createTextNode(a.text));
+      ul.appendChild(li);
+    });
+  }
+  function award(id){
+    if(got[id]) return;
+    got[id] = true;
+    var a = ACH.filter(function(x){return x.id===id})[0];
+    log('RECORDED: '+a.text.toLowerCase()+'.');
+    renderAch();
+  }
+  renderAch();
+
+  function scheduleNext(){
+    state.ready = false;
+    state.nextAt = Date.now() + 2000 + Math.random()*3200;
+    waitBtn.disabled = true;
+  }
+
+  function fmtClock(ms){
+    var s = Math.floor(ms/1000);
+    var h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
+    return (h? h+':'+('0'+m).slice(-2) : m) + ':' + ('0'+ss).slice(-2);
+  }
+  function fmtWait(ms){
+    if(!isFinite(ms) || ms<=0) return 'calculating';
+    var m = Math.round(ms/60000);
+    if(m < 1) return 'under a minute';
+    if(m < 90) return m + ' minute' + (m===1?'':'s');
+    var h = (m/60);
+    return h.toFixed(1) + ' hours';
+  }
+
+  waitBtn.addEventListener('click', function(){
+    if(!state.ready || state.done) return;
+    var now = Date.now();
+    state.lagTotal += (now - state.readyAt);
+    state.cycleTotal += (now - state.lastPress);
+    state.lastPress = now;
+    state.idleCredited = false;
+    state.presses++;
+
+    if(state.presses % 9 === 0) log(pick(EVENTS));
+    else log(pick(NOTHINGS));
+
+    if(state.presses === 1) award('first');
+    if(state.presses === 10) award('ten');
+    if(state.presses === 100){ award('hundred'); showCert(false); }
+    if(state.presses >= GOAL){ award('thousand'); state.done = true; showCert(true); }
+
+    el('status').textContent = '';
+    if(!state.done) scheduleNext();
+    render();
+  });
+
+  skipBtn.addEventListener('click', function(){
+    el('status').textContent = 'Skipping is not available at this time.';
+    log('DENIED: Request to skip ahead.');
+    award('skip');
+  });
+
+  el('fine').addEventListener('click', function(){
+    el('status').textContent = 'The terms are: you wait.';
+    award('fine');
+  });
+
+  function showCert(full){
+    el('cert-title').textContent = full ? 'Certificate of Attendance' : 'Certificate of Partial Attendance';
+    el('cert-body').textContent = full
+      ? 'This document confirms that the holder reached the front of the queue, at which point the window was found to be closed.'
+      : 'This document confirms that the holder pressed the button one hundred times without meaningful result.';
+    el('cert-detail').textContent = state.presses + ' presses over ' + fmtClock(Date.now()-state.start) + '.';
+    el('cert-date').textContent = new Date().toLocaleDateString();
+    el('overlay').classList.add('on');
+    el('cert-close').focus();
+  }
+  el('cert-close').addEventListener('click', function(){
+    el('overlay').classList.remove('on');
+    if(!state.done) waitBtn.focus();
+  });
+
+  function render(){
+    var pct = state.presses / GOAL * 100;
+    el('served').textContent = ('000'+state.presses).slice(-4);
+    el('fill').style.width = pct + '%';
+    el('pct').textContent = pct.toFixed(1) + '% complete';
+    el('remaining').textContent = (GOAL - state.presses) + ' remaining';
+
+    var elapsed = Date.now() - state.start;
+    el('s-press').textContent = state.presses;
+    el('s-time').textContent = fmtClock(elapsed);
+    el('s-lag').textContent = state.presses ? (state.lagTotal/state.presses/1000).toFixed(2)+'s' : '—';
+    el('s-prod').textContent = '0%';
+
+    var avg = state.presses ? state.cycleTotal/state.presses : 0;
+    el('eta').textContent = 'Estimated wait: ' + (state.presses < 2 ? 'calculating' : fmtWait(avg*(GOAL-state.presses)));
+
+    if(elapsed > 300000) award('five');
+  }
+
+  setInterval(function(){
+    var d = new Date();
+    el('clock').textContent = ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2);
+
+    if(!state.done){
+      var now = Date.now();
+      if(!state.ready && now >= state.nextAt){
+        state.ready = true;
+        state.readyAt = now;
+        waitBtn.disabled = false;
+        waitBtn.textContent = 'Wait';
+      } else if(!state.ready){
+        waitBtn.textContent = 'Available in ' + ((state.nextAt-now)/1000).toFixed(1) + 's';
+      }
+      if(!state.idleCredited && now - state.lastPress > 60000){
+        state.idleCredited = true;
+        award('idle');
+      }
+    }
+    render();
+  }, 100);
+
+  log('Terminal 4 opened.');
+  log('You are in the queue.');
+  scheduleNext();
+  render();
+})();
+</script>
+</body>
+</html>

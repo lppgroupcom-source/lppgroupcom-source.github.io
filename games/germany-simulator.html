@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Germany Simulator (Top-Down)</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#4a7a3a;
+            font-family:'Trebuchet MS',system-ui,monospace;color:#fff;user-select:none;}
+  #c{display:block;width:100%;height:100%;}
+  .panel{position:fixed;text-shadow:0 2px 4px #0009;pointer-events:none;}
+  #obj{top:12px;left:12px;font-size:15px;line-height:1.6;}
+  #obj h3{margin:0 0 4px;font-size:16px;color:#ffce00;}
+  #stats{top:12px;right:12px;text-align:right;font-size:16px;line-height:1.5;}
+  #prompt{bottom:80px;left:50%;transform:translateX(-50%);font-size:20px;
+          background:rgba(0,0,0,.55);padding:8px 16px;border-radius:8px;display:none;}
+  #prompt kbd{background:#fff3;padding:1px 7px;border-radius:5px;}
+  #ticker{bottom:14px;left:50%;transform:translateX(-50%);font-size:18px;color:#fff;
+          min-height:24px;text-align:center;max-width:78%;}
+  #speedo{bottom:14px;right:14px;font-size:15px;text-align:right;color:#ffce00;display:none;}
+  #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
+         justify-content:center;text-align:center;z-index:10;
+         background:linear-gradient(#000 0%,#000 33%,#dd0000 33%,#dd0000 66%,#ffce00 66%,#ffce00 100%);}
+  #start .card{background:#0009;padding:30px 40px;border-radius:14px;}
+  #start h1{font-size:46px;margin:0;color:#ffce00;text-shadow:0 4px 12px #000;}
+  #start p{font-size:18px;max-width:600px;line-height:1.6;}
+  #start kbd{background:#fff2;padding:2px 8px;border-radius:5px;font-family:monospace;}
+  #start button{margin-top:18px;font-size:22px;padding:12px 30px;cursor:pointer;
+                border:none;border-radius:10px;background:#ffce00;color:#222;font-weight:bold;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="panel" id="obj"></div>
+<div class="panel" id="stats"></div>
+<div class="panel" id="prompt"></div>
+<div class="panel" id="ticker"></div>
+<div class="panel" id="speedo"></div>
+
+<div id="start"><div class="card">
+  <h1>🇩🇪 GERMANY SIMULATOR</h1>
+  <p>Willkommen! Tour Germany from a bird's-eye view. Visit the Brandenburg Gate,
+     Neuschwanstein Castle and the Cologne Cathedral, sink a Maß at Oktoberfest,
+     scoff a Bratwurst und Brezel, pet a Dackel, and floor it on the
+     speed-limit-free Autobahn. Alles gut!</p>
+  <p><kbd>W A S D</kbd> / <kbd>arrows</kbd> move &nbsp; <kbd>Shift</kbd> sprint/boost &nbsp;
+     <kbd>E</kbd> enter car / interact</p>
+  <button onclick="startGame()">LOS GEHT'S! 🍺</button>
+</div></div>
+
+<script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+if(!ctx.roundRect){CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){
+  r=Math.min(r,Math.abs(w)/2,Math.abs(h)/2);this.moveTo(x+r,y);
+  this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);
+  this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);return this;};}
+let W,H; function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;}
+addEventListener('resize',resize); resize();
+
+const P={x:0,y:230, angle:Math.PI/2, beers:0, food:0, euros:0, gemut:0,
+         visited:new Set(), inCar:false, speed:0, dog:false, autobahn:false};
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true; if(e.code==='KeyE'){e.preventDefault();interact();}});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+
+const AUTOBAHN={x:-1400,y:-60,w:2800,h:140};
+const roads=[ AUTOBAHN,
+  {x:-60,y:-760,w:120,h:1500},
+  {x:-760,y:300,w:760,h:90},
+  {x:60,y:-460,w:680,h:90},
+  {x:200,y:60,w:90,h:300} ];
+function inRect(x,y,r){return x>r.x&&x<r.x+r.w&&y>r.y&&y<r.y+r.h;}
+function onRoad(x,y){return roads.some(r=>inRect(x,y,r));}
+function onAutobahn(x,y){return inRect(x,y,AUTOBAHN);}
+
+const ents=[];
+const add=(x,y,kind,o={})=>{ents.push(Object.assign({x,y,kind},o));};
+
+add(0,-330,'brandenburg',{solid:1,r:70,name:'the Brandenburg Gate'});
+add(-720,420,'castle',{solid:1,r:75,name:'Neuschwanstein Castle'});
+add(700,-470,'cathedral',{solid:1,r:60,name:'the Cologne Cathedral'});
+
+add(280,360,'tent',{solid:1,r:80,fest:1});
+add(160,300,'bratstand',{food:'brat'});
+add(400,300,'pretzelstand',{food:'pretzel'});
+
+const CAR=add(70,170,'car',{vehicle:1,angle:0});
+
+add(-180,120,'dackel',{dog:1});
+
+for(let i=0;i<40;i++){ const a=Math.random()*7, d=300+Math.random()*900;
+  add(Math.cos(a)*d, Math.sin(a)*d+ (Math.random()*200-100),'tree'); }
+[[-300,250],[300,-200],[-600,-300],[500,200]].forEach(c=>add(c[0],c[1],'beergarden'));
+[[-40,-200],[-40,40],[120,360],[60,360]].forEach(c=>add(c[0],c[1],'lamp'));
+[[20,-330],[-20,-330]].forEach(c=>add(c[0],c[1],'flag'));
+
+const tracht=['#7a4a22','#2a6e3a','#8a2a2a','#3a4a7a'];
+for(let i=0;i<14;i++) add((Math.random()*1800-900),(Math.random()*1200-600),'person',
+   {shirt:tracht[i%tracht.length],vx:0,vy:0,ph:Math.random()*6});
+
+for(let i=0;i<10;i++) add((Math.random()*1600-800),(Math.random()*1000-500),'euro');
+
+function objectives(){return[
+  {t:`Visit 3 great landmarks (${P.visited.size}/3)`, done:P.visited.size>=3},
+  {t:`Drink 3 Maß at Oktoberfest (${P.beers}/3)`, done:P.beers>=3},
+  {t:`Eat a Bratwurst & a Brezel (${P.food}/2)`, done:P.food>=2},
+  {t:'Hit 150+ km/h on the Autobahn', done:P.autobahn},
+  {t:'Pet a Dackel (sausage dog)', done:P.dog},
+];}
+
+let last=performance.now(), started=false, msg='', msgT=0, T=0;
+function flash(t){msg=t;msgT=4;}
+function loop(now){const dt=Math.min(0.05,(now-last)/1000); last=now; T+=dt;
+  if(started) update(dt); render(); hud();
+  requestAnimationFrame(loop);}
+function dist(e){return Math.hypot(e.x-P.x,e.y-P.y);}
+
+function update(dt){
+  const boost=(keys.ShiftLeft||keys.ShiftRight);
+  const base= P.inCar ? (boost?540:300) : (boost?260:160);
+  let dx=0,dy=0;
+  if(keys.KeyW||keys.ArrowUp)dy-=1; if(keys.KeyS||keys.ArrowDown)dy+=1;
+  if(keys.KeyA||keys.ArrowLeft)dx-=1; if(keys.KeyD||keys.ArrowRight)dx+=1;
+  const m=Math.hypot(dx,dy);
+  if(m>0){ dx/=m;dy/=m; P.angle=Math.atan2(dy,dx);
+    const nx=P.x+dx*base*dt, ny=P.y+dy*base*dt;
+    P.x=nx; P.y=ny; P.speed=base;
+  } else P.speed*= (1-6*dt);
+
+  for(const e of ents){ if(!e.solid)continue; const d=dist(e);
+    if(d<e.r){ const a=Math.atan2(P.y-e.y,P.x-e.x); P.x=e.x+Math.cos(a)*e.r; P.y=e.y+Math.sin(a)*e.r; } }
+  if(P.inCar){ CAR.x=P.x;CAR.y=P.y;CAR.angle=P.angle; }
+
+  if(P.inCar && onAutobahn(P.x,P.y) && P.speed>500 && !P.autobahn){
+    P.autobahn=true; flash("🏎️ 150+ km/h on the Autobahn — kein Tempolimit! Wahnsinn!"); checkWin(); }
+
+  for(const e of ents){
+    if(e.kind==='person'){ if(Math.random()<0.02){e.vx=Math.random()*2-1;e.vy=Math.random()*2-1;}
+      e.x+=e.vx*40*dt; e.y+=e.vy*40*dt; e.ph+=dt*6*(Math.abs(e.vx)+Math.abs(e.vy)); }
+    if(e.kind==='euro' && !e.gone && dist(e)<26){e.gone=true;P.euros+=10;flash("💶 Found €10!");}
+  }
+}
+
+function interact(){
+  if(!started)return;
+
+  if(P.inCar){ P.inCar=false; document.getElementById('speedo').style.display='none';
+    flash("🅿️ You hop out of the car."); return; }
+  if(dist(CAR)<55){ P.inCar=true; document.getElementById('speedo').style.display='block';
+    flash("🚗 In the driver's seat! Find the Autobahn and floor it (Shift)."); return; }
+  let best=null,bd=110;
+  for(const e of ents){ if(e.gone)continue;
+    if(!(e.name||e.fest||e.food||e.dog))continue;
+    const d=dist(e); if(d<bd){bd=d;best=e;} }
+  if(!best)return;
+  if(best.name){ if(!P.visited.has(best.kind)){P.visited.add(best.kind);P.gemut+=5;
+      flash(`📸 Visited ${best.name}! (${P.visited.size}/3)`);} else flash(`${best.name} — wunderschön.`); }
+  else if(best.fest){ P.beers++;P.gemut+=4; flash(`🍺 Prost! A frothy Maß at Oktoberfest. (${P.beers}/3)`); }
+  else if(best.food==='brat'){ P.food++; flash(`🌭 A juicy Bratwurst mit Senf. (${P.food}/2)`); }
+  else if(best.food==='pretzel'){ P.food++; flash(`🥨 A warm salty Brezel. (${P.food}/2)`); }
+  else if(best.dog){ P.dog=true;P.gemut+=3; flash("🐶 You pet the Dackel. It wags its long body happily!"); }
+  checkWin();
+}
+function checkWin(){ if(objectives().every(o=>o.done)&&!P.won){P.won=true;
+  flash("🏆 Sehr gut! You've done Germany properly. Auf Wiedersehen! 🇩🇪");}}
+
+function render(){
+  const ox=W/2-P.x, oy=H/2-P.y;
+
+  const cs=120;
+  const x0=Math.floor((P.x-W/2)/cs)*cs, y0=Math.floor((P.y-H/2)/cs)*cs;
+  for(let gx=x0; gx<P.x+W/2+cs; gx+=cs)for(let gy=y0; gy<P.y+H/2+cs; gy+=cs){
+    ctx.fillStyle=(((gx/cs)+(gy/cs))&1)?'#5a8a44':'#558540';
+    ctx.fillRect(gx+ox,gy+oy,cs,cs);
+  }
+
+  for(const r of roads){ ctx.fillStyle='#54575c'; ctx.fillRect(r.x+ox,r.y+oy,r.w,r.h);
+    ctx.fillStyle='#6a6e74'; ctx.fillRect(r.x+ox,r.y+oy,r.w,3); ctx.fillRect(r.x+ox,r.y+r.h-3+oy,r.w,3); }
+
+  ctx.strokeStyle='#ffce00'; ctx.lineWidth=3; ctx.setLineDash([22,20]);
+  ctx.beginPath();ctx.moveTo(AUTOBAHN.x+ox,AUTOBAHN.y+AUTOBAHN.h/2+oy);ctx.lineTo(AUTOBAHN.x+AUTOBAHN.w+ox,AUTOBAHN.y+AUTOBAHN.h/2+oy);
+  ctx.moveTo(ox,( -760)+oy);ctx.lineTo(ox,(740)+oy);ctx.stroke(); ctx.setLineDash([]);
+
+  const list=ents.filter(e=>!e.gone && !(e.vehicle&&P.inCar)).map(e=>({e,y:e.y}));
+  list.push({player:1,y:P.y});
+  list.sort((a,b)=>a.y-b.y);
+  for(const it of list){
+    if(it.player) drawCarOrPerson(P.x+ox,P.y+oy);
+    else (OBJ[it.e.kind]||(()=>{}))(it.e.x+ox,it.e.y+oy,it.e);
+  }
+}
+function drawCarOrPerson(x,y){ if(P.inCar) OBJ.car(x,y,{angle:P.angle,player:1});
+  else drawPerson(x,y,'#111',true); }
+
+function rc(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+function rr(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+function ci(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}
+function tr(ax,ay,bx,by,cx,cy,c){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.lineTo(cx,cy);ctx.closePath();ctx.fill();}
+function shadow(x,y,r){ctx.fillStyle='rgba(0,0,0,.2)';ctx.beginPath();ctx.ellipse(x,y+2,r,r*0.8,0,0,7);ctx.fill();}
+function label(x,y,t){ctx.fillStyle='rgba(0,0,0,.5)';const w=t.length*7+10;
+  rr(x-w/2,y-9,w,16,4,'rgba(0,0,0,.5)');ctx.fillStyle='#ffce00';ctx.font='bold 11px monospace';
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y-1);ctx.textBaseline='alphabetic';ctx.textAlign='left';}
+
+function drawPerson(x,y,shirt,isPlayer){ shadow(x,y,9);
+  ctx.fillStyle=shirt;ctx.beginPath();ctx.ellipse(x,y,9,11,0,0,7);ctx.fill();
+  ci(x,y-2,6,'#e7b58a');
+  rr(x-6,y-7,12,4,2,'#5a3a22');
+  if(isPlayer){ci(x,y-2,6.5,'rgba(0,0,0,0)'); rc(x-7,y-1,3,3,'#222');}
+}
+
+const OBJ={
+  tree(x,y){shadow(x,y,12); ci(x,y-2,13,'#2f5e2c'); ci(x-5,y-6,9,'#3a7a36'); ci(x+5,y-7,9,'#3a7a36'); ci(x,y-12,8,'#46913f');},
+  lamp(x,y){shadow(x,y,4); ci(x,y,3,'#333'); ci(x,y-1,5,'#ffe9a0');},
+  flag(x,y){shadow(x,y,3); rc(x-1,y-26,2,26,'#777'); rc(x+1,y-26,14,6,'#000'); rc(x+1,y-20,14,6,'#d00'); rc(x+1,y-14,14,6,'#ffce00');},
+  euro(x,y){const b=Math.sin(T*4)*2; shadow(x,y,5); ci(x,y-2-b,7,'#3a6ea5'); ci(x,y-2-b,5,'#5a8ec5');
+    ctx.fillStyle='#ffce00';ctx.font='bold 9px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('€',x,y-1-b);ctx.textBaseline='alphabetic';ctx.textAlign='left';},
+  bench(x,y){shadow(x,y,12); rr(x-12,y-4,24,8,2,'#9a6a3a');},
+  beergarden(x,y){shadow(x,y,22); for(let i=-1;i<=1;i++){rr(x-18+i*16,y-4,12,8,2,'#9a6a3a');} ci(x,y-16,16,'#3a7a36'); ci(x,y-16,16,'rgba(0,0,0,0)');},
+  bratstand(x,y){shadow(x,y,16); rr(x-16,y-12,32,16,3,'#b5651d');
+    for(let i=0;i<5;i++)rc(x-15+i*6,y-18,5,6,i%2?'#d00':'#fff'); label(x,y-26,'BRATWURST');
+    rc(x-6,y-4,12,3,'#7a3a1a');},
+  pretzelstand(x,y){shadow(x,y,16); rr(x-16,y-12,32,16,3,'#caa14a');
+    for(let i=0;i<5;i++)rc(x-15+i*6,y-18,5,6,i%2?'#7a4a1a':'#fff'); label(x,y-26,'BREZEL');},
+  tent(x,y){shadow(x,y,60);
+    for(let i=0;i<8;i++)rc(x-72+i*18,y-30,18,60,i%2?'#3a6ea5':'#eef');
+    rr(x-78,y-40,156,14,4,'#2a4e7a'); tr(x-78,y-40,x,y-66,x+78,y-40,'#345a8a');
+    label(x,y-58,'OKTOBERFEST 🍺');},
+  car(x,y,e){ ctx.save(); ctx.translate(x,y); ctx.rotate((e&&e.angle)||0);
+    ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(0,0,26,15,0,0,7);ctx.fill();
+    rr(-24,-11,48,22,6,'#222');
+    rr(-22,-9,44,18,6,'#1c5fb0');
+    rr(2,-7,12,14,3,'#bfe6ff');
+    rr(-14,-7,12,14,3,'#9fd0f0');
+    rc(20,-7,4,4,'#ffd24a'); rc(20,3,4,4,'#ffd24a');
+    ctx.restore(); },
+  dackel(x,y,e){ shadow(x,y,12); rr(x-13,y-3,26,7,3,'#9a5a22');
+    ci(x-12,y-1,5,'#8a4a1a'); ci(x+13,y,4,'#8a4a1a');
+    rc(x-16,y-3,3,2,'#5a2a0a'); ci(x-14,y-2,1.2,'#000');
+    rc(x-8,y+3,2,3,'#7a3a12');rc(x+8,y+3,2,3,'#7a3a12');},
+  person(x,y,e){ const hop=Math.abs(Math.sin(e.ph))*1.5; drawPerson(x,y-hop,e.shirt,false); },
+
+  brandenburg(x,y){ shadow(x,y,60); rc(x-60,y-14,120,34,'#d8d2c2');
+    for(let i=-2;i<=2;i++)ci(x+i*22,y+3,7,'#c2bba8');
+    rr(x-60,y-20,120,8,2,'#b8b09a');
+    rc(x-10,y-30,20,10,'#9a8a5a'); ci(x,y-32,4,'#caa14a');
+    label(x,y-40,'BRANDENBURG GATE'); },
+  castle(x,y){ shadow(x,y,66); rr(x-46,y-20,92,44,4,'#d8dde2');
+    for(const c of [[-46,-20],[46,-20],[-46,24],[46,24]]) { ci(x+c[0],y+c[1],11,'#c8d0d6'); tr(x+c[0]-11,y+c[1]-6,x+c[0],y+c[1]-26,x+c[0]+11,y+c[1]-6,'#3a6ea5'); }
+    rr(x-12,y-34,24,30,3,'#e6ebf0'); tr(x-14,y-34,x,y-58,x+14,y-34,'#2a5e9a'); ci(x,y-60,2,'#ffce00');
+    label(x,y-50,'NEUSCHWANSTEIN'); },
+  cathedral(x,y){ shadow(x,y,52); rr(x-22,y-26,44,52,3,'#9a958a');
+    rr(x-40,y-8,80,20,3,'#9a958a');
+    for(const sx of [-30,30]){ rr(x+sx-9,y-30,18,30,2,'#8a857a'); tr(x+sx-10,y-30,x+sx,y-72,x+sx+10,y-30,'#6a655a'); ci(x+sx,y-74,2,'#caa14a'); }
+    label(x,y-56,'KÖLNER DOM'); },
+};
+
+function hud(){
+  if(!started)return;
+  document.getElementById('obj').innerHTML='<h3>🗺️ Reiseplan</h3>'+
+    objectives().map(o=>`${o.done?'✅':'⬜'} ${o.t}`).join('<br>');
+  document.getElementById('stats').innerHTML=
+    `💶 €${P.euros}<br>🍺 ${P.beers} &nbsp; 🌭 ${P.food}<br>😊 Gemütlichkeit ${P.gemut}`;
+
+  if(P.inCar){ const kmh=Math.round(P.speed*0.55);
+    document.getElementById('speedo').innerHTML=
+      `🏎️ ${kmh} km/h${onAutobahn(P.x,P.y)?' &nbsp;<span style="color:#9f9">AUTOBAHN</span>':''}`; }
+
+  let best=null,bd=110, label2='';
+  if(!P.inCar && dist(CAR)<55){best=CAR;label2='Get in the car';}
+  else if(P.inCar){best=CAR;label2='Get out of the car';}
+  else for(const e of ents){ if(e.gone)continue; if(!(e.name||e.fest||e.food||e.dog))continue;
+    const d=dist(e); if(d<bd){bd=d;best=e;
+      label2=e.name?(P.visited.has(e.kind)?'Look at '+e.name:'Visit '+e.name):e.fest?'Drink a Maß (Prost!)':
+        e.food==='brat'?'Eat a Bratwurst':e.food==='pretzel'?'Eat a Brezel':'Pet the Dackel';} }
+  const pr=document.getElementById('prompt');
+  if(best){pr.style.display='block';pr.innerHTML=`<kbd>E</kbd> ${label2}`;} else pr.style.display='none';
+  if(msgT>0)msgT-=1/60; document.getElementById('ticker').textContent=msgT>0?msg:'';
+}
+
+function startGame(){ document.getElementById('start').style.display='none'; started=true;
+  flash("Willkommen in Deutschland! The car's right next to you — press E to drive."); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
