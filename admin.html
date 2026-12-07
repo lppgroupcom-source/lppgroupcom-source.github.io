@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Admin | LPP Media Group</title>
+<meta name="description" content="Who is behind LPP Media Group, and answers to common questions.">
+<meta property="og:title" content="About | LPP Media Group">
+<meta property="og:description" content="Who is behind LPP Media Group, and answers to common questions.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lppgroupcom-source.github.io/about.html">
+<meta property="og:image" content="https://lppgroupcom-source.github.io/assets/share.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0f" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+[hidden]{display:none!important}
+.admin{padding-block:56px 80px}
+.admin .inner{display:flex;flex-direction:column;gap:18px}
+.panel{background:var(--alt);border-radius:18px;padding:26px;display:flex;flex-direction:column;gap:14px;max-width:560px}
+.panel label{font-weight:600;font-size:.95rem;display:flex;flex-direction:column;gap:6px}
+.panel input,.bar select{font:inherit;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.msg{font-size:.95rem;color:var(--muted);min-height:1.4em}
+.msg.err{color:#d70015}.msg.good{color:#248a3d}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;position:sticky;top:56px;z-index:5;background:var(--bg);padding-block:10px;border-bottom:1px solid var(--line)}
+.bar .sp{flex:1}
+.tabs button{font:500 .9rem/1 var(--font);padding:9px 14px;border-radius:980px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+button.btn{cursor:pointer}
+#frame{width:100%;height:75vh;border:1px solid var(--line);border-radius:14px;background:#fff}
+#code{width:100%;height:75vh;font:13px/1.5 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--alt);color:var(--ink)}
+.hint{font-size:.88rem;color:var(--muted)}
+ol.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:.95rem}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="inner">
+    <a class="brand" href="index.html"><i></i>LPP Media Group</a>
+    <nav aria-label="Pages">
+      <a href="index.html">Home</a>
+      <a href="products.html">Products</a>
+      <a href="games.html">Games</a>
+      <a href="shows.html">Shows</a>
+      <a href="about.html">About</a>
+      <a href="buy.html">Buy</a>
+    </nav>
+  </div>
+</header>
+
+<main class="admin">
+<div class="inner">
+  <p class="label">Admin</p>
+  <h1 class="page">Edit the site</h1>
+
+  <form id="login" class="panel" hidden>
+    <label>Password<input id="pw" type="password" autocomplete="current-password" required></label>
+    <div class="cta"><button class="btn solid" type="submit">Unlock</button></div>
+    <p class="msg" id="loginMsg"></p>
+  </form>
+
+  <form id="setup" class="panel" hidden>
+    <h2 class="h3">First-time setup</h2>
+    <ol class="how">
+      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> while signed in as lppgroupcom-source.</li>
+      <li>Repository access: <b>Only select repositories</b>, then pick <b>lppgroupcom-source.github.io</b>.</li>
+      <li>Permissions: <b>Contents</b>, set to <b>Read and write</b>. Nothing else.</li>
+      <li>Generate the token, copy it, and paste it below.</li>
+    </ol>
+    <label>GitHub token<input id="tok" type="password" autocomplete="off" required></label>
+    <label>Choose an admin password (at least 12 characters)<input id="npw" type="password" autocomplete="new-password" minlength="12" required></label>
+    <label>Type the password again<input id="npw2" type="password" autocomplete="new-password" minlength="12" required></label>
+    <div class="cta"><button class="btn solid" type="submit">Save and unlock</button></div>
+    <p class="hint">The token is locked with your password before it is saved to the site, so only someone with the password can use it.</p>
+    <p class="msg" id="setupMsg"></p>
+  </form>
+
+  <section id="editor" hidden>
+    <div class="bar">
+      <select id="pageSel" aria-label="Page to edit"></select>
+      <div class="tabs"><button type="button" id="tabVisual" aria-pressed="true">Visual</button> <button type="button" id="tabCode" aria-pressed="false">Code</button></div>
+      <span class="sp"></span>
+      <button class="btn" type="button" id="uploadBtn">Upload a file</button>
+      <button class="btn solid" type="button" id="saveBtn">Save</button>
+      <button class="btn" type="button" id="lockBtn">Lock</button>
+    </div>
+    <p class="msg" id="edMsg"></p>
+    <p class="hint">Visual: click any text and type. Double-click a picture to replace it. Code: edit the page's HTML directly.</p>
+    <iframe id="frame" title="Page being edited" sandbox="allow-same-origin"></iframe>
+    <textarea id="code" spellcheck="false" hidden aria-label="Page HTML"></textarea>
+    <input type="file" id="fileIn" hidden>
+    <input type="file" id="imgIn" accept="image/*" hidden>
+  </section>
+</div>
+</main>
+<footer>
+  <div class="inner">
+    <div class="col">
+      <small>&copy; 2026 LPP Media Group. All rights reserved.</small>
+      <span class="mail">lppgroupcom@gmail.com</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href="index.html">Home</a>
+      <a href="products.html">Products</a>
+      <a href="games.html">Games</a>
+      <a href="shows.html">Shows</a>
+      <a href="about.html">About</a>
+      <a href="buy.html">Buy</a>
+      <a href="presskit.html">Press kit</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a href="https://www.youtube.com/@Lppent">YouTube @Lppent</a>
+      <a href="admin.html">Admin</a>
+    </nav>
+  </div>
+</footer>
+<script>
+(function(){
+"use strict";
+var OWNER="lppgroupcom-source", REPO="lppgroupcom-source.github.io", BRANCH="main", SITE="https://lppgroupcom-source.github.io/", KEYFILE="admin-key.json";
+var API="https://api.github.com/repos/"+OWNER+"/"+REPO+"/contents/";
+var token=null, cur=null, mode="visual", changed=false;
+function $(id){return document.getElementById(id)}
+function msg(el,t,cls){el.textContent=t;el.className="msg"+(cls?" "+cls:"")}
+function b64enc(bytes){var s="",i;for(i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s)}
+function b64dec(str){var s=atob(str.replace(/\s/g,"")),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b}
+var te=new TextEncoder(), td=new TextDecoder();
+async function deriveKey(pw,salt,iter){var base=await crypto.subtle.importKey("raw",te.encode(pw),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:salt,iterations:iter},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function gh(path,opts){opts=opts||{};opts.headers=Object.assign({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},opts.headers||{});var r=await fetch(API+path,opts);if(!r.ok){var t="";try{t=(await r.json()).message}catch(e){}throw new Error(r.status+(t?": "+t:""))}return r.json()}
+async function putFile(path,bytes,message,sha){var body={message:message,content:b64enc(bytes),branch:BRANCH};if(sha)body.sha=sha;return gh(encodeURI(path),{method:"PUT",body:JSON.stringify(body)})}
+async function getSha(path){try{return (await gh(encodeURI(path)+"?ref="+BRANCH)).sha}catch(e){return null}}
+
+async function start(){
+  var r=await fetch(KEYFILE+"?t="+Date.now(),{cache:"no-store"}).catch(function(){return null});
+  if(r&&r.ok){window.__key=await r.json();$("login").hidden=false;$("pw").focus()}else{$("setup").hidden=false}
+}
+$("login").addEventListener("submit",async function(e){e.preventDefault();var m=$("loginMsg");msg(m,"Checking...");
+  try{var k=window.__key,key=await deriveKey($("pw").value,b64dec(k.salt),k.iter);
+    var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64dec(k.iv)},key,b64dec(k.ct));token=td.decode(pt)}
+  catch(err){msg(m,"Wrong password.","err");return}
+  try{await gh("?ref="+BRANCH)}catch(err){token=null;msg(m,"The password is right, but GitHub refused the saved token ("+err.message+"). It may have expired. Delete admin-key.json in the repo to set it up again.","err");return}
+  $("pw").value="";$("login").hidden=true;openEditor()});
+$("setup").addEventListener("submit",async function(e){e.preventDefault();var m=$("setupMsg");
+  if($("npw").value!==$("npw2").value){msg(m,"The two passwords are different.","err");return}
+  token=$("tok").value.trim();msg(m,"Checking the token...");
+  try{await gh("?ref="+BRANCH)}catch(err){token=null;msg(m,"GitHub refused that token ("+err.message+"). Check it has Contents: Read and write on lppgroupcom-source.github.io.","err");return}
+  try{var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),iter=600000;
+    var key=await deriveKey($("npw").value,salt,iter);
+    var ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},key,te.encode(token)));
+    var json=JSON.stringify({v:1,iter:iter,salt:b64enc(salt),iv:b64enc(iv),ct:b64enc(ct)});
+    await putFile(KEYFILE,te.encode(json),"Set up admin password",await getSha(KEYFILE))}
+  catch(err){msg(m,"Could not save the setup ("+err.message+").","err");return}
+  $("tok").value=$("npw").value=$("npw2").value="";$("setup").hidden=true;openEditor()});
+
+async function openEditor(){
+  $("editor").hidden=false;var sel=$("pageSel");sel.innerHTML="";
+  var list=await gh("?ref="+BRANCH);
+  list.filter(function(f){return f.type==="file"&&/\.html$/.test(f.name)&&f.name!=="admin.html"}).forEach(function(f){var o=document.createElement("option");o.value=f.path;o.textContent=f.name;sel.appendChild(o)});
+  sel.value="index.html";loadPage(sel.value)}
+$("pageSel").addEventListener("change",function(){if(cur&&dirty()&&!confirm("You have unsaved changes on "+cur.path+". Leave them?")){this.value=cur.path;return}loadPage(this.value)});
+async function loadPage(path){var m=$("edMsg");msg(m,"Loading "+path+"...");
+  var f=await gh(encodeURI(path)+"?ref="+BRANCH);cur={path:path,sha:f.sha,html:td.decode(b64dec(f.content))};
+  $("code").value=cur.html;changed=false;showVisual(cur.html);msg(m,"Editing "+path+".")}
+function showVisual(html){
+  var dir=cur.path.indexOf("/")>=0?cur.path.replace(/[^\/]*$/,""):"";
+  var inj='<base href="'+SITE+dir+'" data-admin><style data-admin>[contenteditable]:focus,body:focus{outline:none}*:hover>img,img:hover{outline:2px dashed #6b46e5}</style>';
+  var doc=html.replace(/<head([^>]*)>/i,function(m){return m+inj});
+  var fr=$("frame");fr.onload=function(){var d=fr.contentDocument;d.designMode="on";d.addEventListener("input",function(){changed=true});
+    d.addEventListener("click",function(ev){var a=ev.target.closest&&ev.target.closest("a");if(a)ev.preventDefault()},true);
+    d.addEventListener("dblclick",function(ev){if(ev.target.tagName==="IMG"){window.__img=ev.target;$("imgIn").click()}})};
+  fr.srcdoc=doc}
+function visualHtml(){var d=$("frame").contentDocument;if(!d||!d.documentElement)return cur.html;
+  var c=d.documentElement.cloneNode(true);c.querySelectorAll("[data-admin]").forEach(function(n){n.remove()});
+  return "<!DOCTYPE html>\n"+c.outerHTML+"\n"}
+function currentHtml(){return mode==="code"?$("code").value:visualHtml()}
+function dirty(){return changed}
+$("tabVisual").addEventListener("click",function(){if(mode==="visual")return;mode="visual";showVisual($("code").value);$("code").hidden=true;$("frame").hidden=false;this.setAttribute("aria-pressed","true");$("tabCode").setAttribute("aria-pressed","false")});
+$("tabCode").addEventListener("click",function(){if(mode==="code")return;$("code").value=visualHtml();mode="code";$("frame").hidden=true;$("code").hidden=false;this.setAttribute("aria-pressed","true");$("tabVisual").setAttribute("aria-pressed","false")});
+$("saveBtn").addEventListener("click",async function(){var m=$("edMsg"),html=currentHtml();msg(m,"Saving "+cur.path+"...");
+  try{var r=await putFile(cur.path,te.encode(html),"Edit "+cur.path+" from admin",cur.sha);cur.sha=r.content.sha;cur.html=html;changed=false;
+    msg(m,"Saved. The live site updates in about a minute.","good")}
+  catch(err){msg(m,"Could not save ("+err.message+"). If someone else changed this page, reload it and try again.","err")}});
+$("lockBtn").addEventListener("click",function(){if(dirty()&&!confirm("You have unsaved changes. Lock anyway?"))return;changed=false;token=null;location.reload()});
+$("code").addEventListener("input",function(){changed=true});
+$("uploadBtn").addEventListener("click",function(){$("fileIn").click()});
+$("fileIn").addEventListener("change",async function(){var f=this.files[0];this.value="";if(!f)return;var m=$("edMsg");
+  if(f.size>25*1024*1024){msg(m,f.name+" is too big. Upload files up to 25 MB here.","err");return}
+  var path="downloads/"+f.name.replace(/[^\w.\-]+/g,"-");msg(m,"Uploading "+f.name+"...");
+  try{await putFile(path,new Uint8Array(await f.arrayBuffer()),"Upload "+path+" from admin",await getSha(path));
+    msg(m,"Uploaded. Link to it as "+path,"good")}catch(err){msg(m,"Upload failed ("+err.message+").","err")}});
+$("imgIn").addEventListener("change",async function(){var f=this.files[0];this.value="";var img=window.__img;if(!f||!img)return;var m=$("edMsg");
+  if(f.size>10*1024*1024){msg(m,"That picture is over 10 MB. Use a smaller one.","err");return}
+  var path="assets/uploads/"+Date.now()+"-"+f.name.replace(/[^\w.\-]+/g,"-");msg(m,"Uploading picture...");
+  try{await putFile(path,new Uint8Array(await f.arrayBuffer()),"Upload "+path+" from admin",null);
+    var dir=cur.path.indexOf("/")>=0?"../":"";img.setAttribute("src",dir+path);img.removeAttribute("srcset");changed=true;
+    msg(m,"Picture replaced. Press Save to keep it.","good")}catch(err){msg(m,"Upload failed ("+err.message+").","err")}});
+window.addEventListener("beforeunload",function(e){if(cur&&token&&dirty()){e.preventDefault();e.returnValue=""}});
+start();
+})();
+</script>
+</body>
+</html>

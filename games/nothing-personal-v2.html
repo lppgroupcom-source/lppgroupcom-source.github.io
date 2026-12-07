@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NOTHING PERSONAL — a rage game</title>
+<style>
+  :root {
+    --paper: #e8e2d4;
+    --ink: #16130f;
+    --blood: #c22b1c;
+    --dim: #6f6754;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: var(--ink); overflow: hidden; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Arial Narrow', 'Helvetica Neue Condensed', Impact, sans-serif;
+  }
+  #wrap { position: relative; }
+  canvas { display: block; background: var(--paper); touch-action: none; }
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; padding: 12px 16px;
+    pointer-events: none; color: var(--ink);
+    font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
+  }
+  #hud .big { font-size: 26px; letter-spacing: 0.02em; font-weight: bold; line-height: 1; }
+  #hud .label { color: var(--dim); font-size: 10px; }
+  #hud > div:last-child { text-align: right; }
+  #deaths.mad { color: var(--blood); }
+  #taunt {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: var(--blood); color: var(--paper);
+    text-align: center; pointer-events: none;
+    animation: slam 0.12s ease-out;
+  }
+  #taunt.show { display: flex; }
+  #taunt h1 {
+    font-size: clamp(40px, 11vw, 90px); text-transform: uppercase;
+    letter-spacing: -0.02em; line-height: 0.9; padding: 0 20px; font-weight: 900;
+  }
+  #taunt p { margin-top: 16px; font-size: 14px; letter-spacing: 0.3em; text-transform: uppercase; }
+  @keyframes slam { from { transform: scale(1.15); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  #banner {
+    position: absolute; left: 0; right: 0; top: 42%; transform: translateY(-50%);
+    text-align: center; pointer-events: none; display: none;
+    color: var(--ink);
+  }
+  #banner h2 { font-size: clamp(30px, 8vw, 60px); font-weight: 900; text-transform: uppercase; letter-spacing: -0.02em; }
+  #banner p { font-size: 13px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--blood); margin-top: 6px; }
+  #victory {
+    position: absolute; inset: 0; display: none; background: var(--ink); color: var(--paper);
+    align-items: center; justify-content: center; flex-direction: column; text-align: center; z-index: 5;
+  }
+  #victory h1 { font-size: clamp(38px, 10vw, 84px); font-weight: 900; text-transform: uppercase; }
+  #victory h1 span { color: var(--blood); }
+  #victory p { margin-top: 14px; font-size: 14px; letter-spacing: 0.2em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <div>
+      <div class="label">Room</div>
+      <div class="big" id="hRoom">1 / 8</div>
+      <div class="label" id="hName">—</div>
+    </div>
+    <div>
+      <div class="label">Deaths</div>
+      <div class="big" id="deaths">0</div>
+      <div class="label" id="hTime">0:00</div>
+    </div>
+  </div>
+  <div id="banner"><h2 id="bTitle"></h2><p id="bSub"></p></div>
+  <div id="taunt"><h1 id="tauntText">DEAD.</h1><p id="tauntSub"></p></div>
+  <div id="victory"><h1>ALL EIGHT ROOMS<span>.</span></h1><p id="vStats"></p></div>
+</div>
+
+<script>
+(() => {
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+const LW = 480, LH = 600;
+const scale = Math.min(window.innerWidth / LW, window.innerHeight / LH, 1.3);
+cv.width = LW; cv.height = LH;
+cv.style.width = (LW * scale) + 'px';
+cv.style.height = (LH * scale) + 'px';
+
+const PAPER = '#e8e2d4', INK = '#16130f', BLOOD = '#c22b1c', DIM = '#6f6754';
+
+let AC = null;
+function beep(f, d, type='square', v=0.06) {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(v, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + d);
+  o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + d);
+}
+function pickup() { beep(760, 0.07, 'triangle', 0.06); }
+function unlock() { beep(520, 0.1, 'triangle', 0.07); setTimeout(()=>beep(780, 0.14, 'triangle', 0.07), 90); }
+function deathSound() { beep(140, 0.25, 'sawtooth', 0.12); setTimeout(()=>beep(90, 0.3, 'sawtooth', 0.1), 60); }
+function roomClear() { [440,554,659,880].forEach((f,i)=>setTimeout(()=>beep(f,0.12,'triangle',0.06), i*80)); }
+
+const R = 7;
+
+function lerp(a,b,t){return a+(b-a)*t}
+function tri(t){ t%=1; if(t<0)t+=1; return t<0.5 ? t*2 : 2-t*2 }
+
+const LEVELS = [
+{
+  name: 'HALLWAY',
+  spawn: {x: 60, y: 540}, exit: {x: 420, y: 60},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600},
+           {x:120,y:120,w:240,h:24},{x:120,y:456,w:240,h:24} ],
+  drops: [ {x:240,y:300},{x:100,y:200},{x:380,y:400},{x:380,y:200},{x:100,y:400} ],
+  hazards: [
+    {t:'sweeper', x1:60, y1:300, x2:420, y2:300, speed:1.0, phase:0,   r:10},
+    {t:'sweeper', x1:60, y1:220, x2:420, y2:220, speed:1.0, phase:0.5, r:10},
+    {t:'sweeper', x1:60, y1:380, x2:420, y2:380, speed:1.0, phase:0.25,r:10},
+  ]
+},
+{
+  name: 'TURNSTILE',
+  spawn: {x: 240, y: 545}, exit: {x: 240, y: 55},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600} ],
+  drops: [ {x:120,y:150},{x:360,y:150},{x:120,y:450},{x:360,y:450},{x:240,y:300} ],
+  hazards: [
+    {t:'spinner', cx:240, cy:300, rad:105, count:4, speed:0.020, phase:0, r:10},
+    {t:'spinner', cx:120, cy:150, rad:55,  count:2, speed:-0.033, phase:0, r:9},
+    {t:'spinner', cx:360, cy:450, rad:55,  count:2, speed:-0.033, phase:1.57, r:9},
+  ]
+},
+{
+  name: 'METRONOME',
+  spawn: {x: 60, y: 300}, exit: {x: 420, y: 300},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600} ],
+  drops: [ {x:160,y:120},{x:160,y:480},{x:320,y:120},{x:320,y:480},{x:240,y:300} ],
+  hazards: [
+    {t:'laser', x1:120,y1:24,x2:120,y2:576, period:140, duty:0.5, phase:0},
+    {t:'laser', x1:200,y1:24,x2:200,y2:576, period:140, duty:0.5, phase:35},
+    {t:'laser', x1:280,y1:24,x2:280,y2:576, period:140, duty:0.5, phase:70},
+    {t:'laser', x1:360,y1:24,x2:360,y2:576, period:140, duty:0.5, phase:105},
+    {t:'sweeper', x1:60, y1:300, x2:420, y2:300, speed:0.8, phase:0, r:11},
+  ]
+},
+{
+  name: 'LANDLORD',
+  spawn: {x: 60, y: 540}, exit: {x: 420, y: 60},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600},
+           {x:200,y:150,w:24,h:300} ],
+  drops: [ {x:110,y:110},{x:110,y:490},{x:370,y:110},{x:370,y:490},{x:300,y:300},{x:120,y:300} ],
+  hazards: [
+    {t:'chaser', x:400, y:500, speed:0.86, r:12},
+    {t:'spinner', cx:340, cy:300, rad:70, count:3, speed:0.024, phase:0, r:9},
+  ]
+},
+{
+  name: 'MINEFIELD',
+  spawn: {x: 240, y: 545}, exit: {x: 240, y: 55}, checkpoint: true,
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600} ],
+  drops: [ {x:100,y:430},{x:380,y:430},{x:100,y:170},{x:380,y:170},{x:240,y:300} ],
+  hazards: [
+    {t:'pulse', cx:150, cy:480, rMax:52, period:150, duty:0.45, phase:0},
+    {t:'pulse', cx:330, cy:480, rMax:52, period:150, duty:0.45, phase:75},
+    {t:'pulse', cx:240, cy:370, rMax:60, period:170, duty:0.5,  phase:40},
+    {t:'pulse', cx:150, cy:250, rMax:52, period:150, duty:0.45, phase:110},
+    {t:'pulse', cx:330, cy:250, rMax:52, period:150, duty:0.45, phase:20},
+    {t:'pulse', cx:240, cy:130, rMax:60, period:170, duty:0.5,  phase:130},
+    {t:'sweeper', x1:60, y1:300, x2:420, y2:300, speed:1.3, phase:0, r:9},
+  ]
+},
+{
+  name: 'CROSSFIRE',
+  spawn: {x: 60, y: 60}, exit: {x: 420, y: 540},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600} ],
+  drops: [ {x:420,y:60},{x:60,y:540},{x:240,y:300},{x:120,y:300},{x:360,y:300},{x:240,y:150},{x:240,y:450} ],
+  hazards: [
+    {t:'sweeper', x1:60,y1:150,x2:420,y2:150, speed:1.5, phase:0, r:9},
+    {t:'sweeper', x1:60,y1:450,x2:420,y2:450, speed:1.5, phase:0.5, r:9},
+    {t:'sweeper', x1:120,y1:60,x2:120,y2:540, speed:1.2, phase:0.25, r:9},
+    {t:'sweeper', x1:360,y1:60,x2:360,y2:540, speed:1.2, phase:0.75, r:9},
+    {t:'spinner', cx:240, cy:300, rad:80, count:5, speed:0.028, phase:0, r:9},
+  ]
+},
+{
+  name: 'BUREAUCRACY',
+  spawn: {x: 240, y: 300}, exit: {x: 240, y: 55},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600} ],
+  drops: [ {x:70,y:70},{x:410,y:70},{x:70,y:530},{x:410,y:530},{x:70,y:300},{x:410,y:300} ],
+  hazards: [
+    {t:'laser', x1:24,y1:180,x2:456,y2:180, period:160, duty:0.45, phase:0},
+    {t:'laser', x1:24,y1:420,x2:456,y2:420, period:160, duty:0.45, phase:80},
+    {t:'laser', x1:160,y1:24,x2:160,y2:576, period:130, duty:0.4, phase:30},
+    {t:'laser', x1:320,y1:24,x2:320,y2:576, period:130, duty:0.4, phase:95},
+    {t:'chaser', x:240, y:520, speed:0.8, r:11},
+  ]
+},
+{
+  name: 'NOTHING PERSONAL',
+  spawn: {x: 60, y: 540}, exit: {x: 420, y: 60},
+  walls: [ {x:0,y:0,w:480,h:24},{x:0,y:576,w:480,h:24},{x:0,y:0,w:24,h:600},{x:456,y:0,w:24,h:600} ],
+  drops: [ {x:420,y:540},{x:60,y:60},{x:240,y:300},{x:240,y:80},{x:240,y:520},{x:90,y:300},{x:390,y:300},{x:420,y:300} ],
+  hazards: [
+    {t:'spinner', cx:240, cy:300, rad:95, count:6, speed:0.026, phase:0, r:9},
+    {t:'sweeper', x1:60,y1:120,x2:420,y2:120, speed:1.6, phase:0, r:9},
+    {t:'sweeper', x1:60,y1:480,x2:420,y2:480, speed:1.6, phase:0.5, r:9},
+    {t:'laser', x1:150,y1:24,x2:150,y2:576, period:120, duty:0.42, phase:0},
+    {t:'laser', x1:330,y1:24,x2:330,y2:576, period:120, duty:0.42, phase:60},
+    {t:'pulse', cx:420, cy:60, rMax:55, period:160, duty:0.45, phase:0},
+    {t:'pulse', cx:60,  cy:60, rMax:50, period:150, duty:0.45, phase:70},
+    {t:'chaser', x:420, y:60, speed:0.92, r:12},
+  ]
+},
+];
+
+let level = 0, checkpointLevel = 0;
+let deaths = 0, started = false, won = false, startTime = 0;
+let frame = 0, banner = 0, shake = 0, invuln = 0;
+let deathFlash = 0;
+const P = { x: 0, y: 0 };
+let drops = [], collected = 0, hazards = [];
+let chasers = [];
+
+const taunts = [
+  "DEAD.", "TOUCHED RED", "DROPS RESPAWNED", "AGAIN?", "SKILL ISSUE",
+  "NOTHING PERSONAL", "THE ROOM WINS", "SO CLOSE. NOT REALLY.",
+  "PATIENCE IS FREE", "CLASSIC.", "BREATHTAKING", "THE INK IS GONE"
+];
+
+function loadLevel(i, silent) {
+  level = i;
+  const L = LEVELS[i];
+  P.x = L.spawn.x; P.y = L.spawn.y;
+  drops = L.drops.map(d => ({...d, got:false}));
+  collected = 0;
+  hazards = L.hazards.map(h => ({...h}));
+  chasers = hazards.filter(h => h.t === 'chaser');
+  chasers.forEach(c => { c.px = c.x; c.py = c.y; });
+  invuln = 40;
+  if (!silent) {
+    document.getElementById('bTitle').textContent = 'ROOM ' + (i+1);
+    document.getElementById('bSub').textContent = L.name + (L.checkpoint ? ' · CHECKPOINT' : '');
+    const b = document.getElementById('banner');
+    b.style.display = 'block';
+    clearTimeout(banner);
+    banner = setTimeout(() => b.style.display = 'none', 1400);
+  }
+  if (L.checkpoint) checkpointLevel = i;
+  document.getElementById('hRoom').textContent = (i+1) + ' / ' + LEVELS.length;
+  document.getElementById('hName').textContent = L.name;
+}
+
+function die(cause) {
+  deaths++;
+  deathSound();
+  shake = 12; deathFlash = 10;
+  const backTo = level > checkpointLevel && LEVELS[level].name === 'NOTHING PERSONAL' ? checkpointLevel : level;
+
+  const demoted = backTo !== level;
+  document.getElementById('tauntText').textContent = taunts[Math.floor(Math.random()*taunts.length)];
+  document.getElementById('tauntSub').textContent =
+    (demoted ? 'BACK TO ROOM ' + (backTo+1) + ' · ' : '') + 'DEATH #' + deaths;
+  const t = document.getElementById('taunt');
+  t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 850);
+  loadLevel(backTo, true);
+}
+
+function win() {
+  won = true;
+  const t = ((performance.now() - startTime)/1000)|0;
+  document.getElementById('vStats').textContent =
+    `${deaths} deaths · ${Math.floor(t/60)}:${String(t%60).padStart(2,'0')} · you monster`;
+  document.getElementById('victory').style.display = 'flex';
+}
+
+const keys = {};
+let mode = 'title';
+
+const TITLE = {
+  spawn: {x: 240, y: 470},
+  door: {x: 240, y: 300, w: 76, h: 40},
+  hazards: [
+    {t:'spinner', cx:240, cy:300, rad:150, count:3, speed:0.012, phase:0, r:10},
+    {t:'sweeper', x1:50, y1:555, x2:430, y2:555, speed:0.9, phase:0, r:8},
+    {t:'sweeper', x1:50, y1:70, x2:430, y2:70, speed:0.7, phase:0.5, r:8},
+    {t:'pulse',  cx:60, cy:300, rMax:34, period:170, duty:0.45, phase:0},
+    {t:'pulse',  cx:420, cy:300, rMax:34, period:170, duty:0.45, phase:85},
+  ]
+};
+function initAudio() {
+  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+}
+function beginGame() {
+  mode = 'game';
+  started = true; startTime = performance.now();
+  deaths = 0;
+  roomClear();
+  loadLevel(0);
+}
+
+P.x = TITLE.spawn.x; P.y = TITLE.spawn.y;
+document.getElementById('hRoom').textContent = '0 / 8';
+document.getElementById('hName').textContent = 'LOBBY';
+
+addEventListener('keydown', e => {
+  initAudio();
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  keys[e.code] = true;
+});
+addEventListener('keyup', e => keys[e.code] = false);
+
+let touch = null;
+cv.addEventListener('touchstart', e => { initAudio(); const t=e.touches[0]; touch={ox:t.clientX,oy:t.clientY,x:t.clientX,y:t.clientY}; e.preventDefault(); }, {passive:false});
+cv.addEventListener('touchmove', e => { if(touch){const t=e.touches[0];touch.x=t.clientX;touch.y=t.clientY;} e.preventDefault(); }, {passive:false});
+cv.addEventListener('touchend', () => touch = null);
+cv.addEventListener('mousedown', initAudio);
+
+function rectHit(x, y, r, w) {
+  return x + R > w.x && x - R < w.x + w.w && y + R > w.y && y - R < w.y + w.h;
+}
+function distPtSeg(px, py, x1, y1, x2, y2) {
+  const dx = x2-x1, dy = y2-y1, l2 = dx*dx+dy*dy;
+  let t = l2 ? ((px-x1)*dx + (py-y1)*dy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1+t*dx), py - (y1+t*dy));
+}
+
+function hazardPositions(h) {
+  if (h.t === 'sweeper') {
+    const t = tri(frame * 0.003 * h.speed + h.phase);
+    return [{x: lerp(h.x1,h.x2,t), y: lerp(h.y1,h.y2,t), r: h.r}];
+  }
+  if (h.t === 'spinner') {
+    const out = [];
+    for (let i = 0; i < h.count; i++) {
+      const a = h.phase + frame * h.speed + (i / h.count) * Math.PI * 2;
+      out.push({x: h.cx + Math.cos(a)*h.rad, y: h.cy + Math.sin(a)*h.rad, r: h.r});
+    }
+    return out;
+  }
+  if (h.t === 'chaser') return [{x: h.x, y: h.y, r: h.r}];
+  return null;
+}
+function laserOn(h) { return ((frame + h.phase) % h.period) < h.period * h.duty; }
+function pulseState(h) {
+  const ph = ((frame + h.phase) % h.period) / h.period;
+  const on = ph < h.duty;
+  const r = on ? h.rMax * Math.sin((ph / h.duty) * Math.PI) : 0;
+  return {on, r};
+}
+
+function readMove() {
+  const creep = keys['ShiftLeft'] || keys['ShiftRight'];
+  const sp = creep ? 1.1 : 2.5;
+  let dx = 0, dy = 0;
+  if (keys['ArrowLeft']||keys['KeyA']) dx -= 1;
+  if (keys['ArrowRight']||keys['KeyD']) dx += 1;
+  if (keys['ArrowUp']||keys['KeyW']) dy -= 1;
+  if (keys['ArrowDown']||keys['KeyS']) dy += 1;
+  if (touch) {
+    const jx = touch.x - touch.ox, jy = touch.y - touch.oy;
+    const m = Math.hypot(jx, jy);
+    if (m > 6) { dx = jx/m; dy = jy/m; }
+  }
+  if (dx && dy && !touch) { dx *= 0.7071; dy *= 0.7071; }
+  return {dx, dy, sp};
+}
+
+function titleStep() {
+  frame++;
+  const {dx, dy, sp} = readMove();
+  P.x = Math.max(24 + R, Math.min(LW - 24 - R, P.x + dx * sp));
+  P.y = Math.max(24 + R, Math.min(LH - 24 - R, P.y + dy * sp));
+  const d = TITLE.door;
+  if (P.x + R > d.x - d.w/2 && P.x - R < d.x + d.w/2 &&
+      P.y + R > d.y - d.h/2 && P.y - R < d.y + d.h/2) {
+    beginGame();
+  }
+}
+
+function step() {
+  if (mode === 'title') { titleStep(); return; }
+  if (!started || won) return;
+  frame++;
+  const L = LEVELS[level];
+  const creep = keys['ShiftLeft'] || keys['ShiftRight'];
+  const sp = creep ? 1.1 : 2.5;
+  let dx = 0, dy = 0;
+  if (keys['ArrowLeft']||keys['KeyA']) dx -= 1;
+  if (keys['ArrowRight']||keys['KeyD']) dx += 1;
+  if (keys['ArrowUp']||keys['KeyW']) dy -= 1;
+  if (keys['ArrowDown']||keys['KeyS']) dy += 1;
+  if (touch) {
+    const jx = touch.x - touch.ox, jy = touch.y - touch.oy;
+    const m = Math.hypot(jx, jy);
+    if (m > 6) { dx = jx/m; dy = jy/m; }
+  }
+  if (dx && dy && !touch) { dx *= 0.7071; dy *= 0.7071; }
+
+  let nx = P.x + dx * sp;
+  if (!L.walls.some(w => rectHit(nx, P.y, R, w))) P.x = nx;
+  let ny = P.y + dy * sp;
+  if (!L.walls.some(w => rectHit(P.x, ny, R, w))) P.y = ny;
+  P.x = Math.max(R, Math.min(LW - R, P.x));
+  P.y = Math.max(R, Math.min(LH - R, P.y));
+
+  for (const c of chasers) {
+    const ax = P.x - c.x, ay = P.y - c.y;
+    const m = Math.hypot(ax, ay) || 1;
+    c.px = (c.px||0) * 0.94 + (ax/m) * c.speed * 0.06 * 18;
+    c.py = (c.py||0) * 0.94 + (ay/m) * c.speed * 0.06 * 18;
+
+    c.x += c.px * 0.06 * c.speed * 3;
+    c.y += c.py * 0.06 * c.speed * 3;
+
+    for (const w of L.walls) {
+      if (rectHit(c.x, c.y, c.r, w)) { c.px *= -0.6; c.py *= -0.6; c.x += c.px*0.2; c.y += c.py*0.2; }
+    }
+  }
+
+  if (invuln > 0) { invuln--; }
+  else {
+
+    for (const h of hazards) {
+      if (h.t === 'laser') {
+        if (laserOn(h) && distPtSeg(P.x, P.y, h.x1, h.y1, h.x2, h.y2) < R + 3) { die(); return; }
+        continue;
+      }
+      if (h.t === 'pulse') {
+        const s = pulseState(h);
+        if (s.on && Math.hypot(P.x - h.cx, P.y - h.cy) < s.r + R - 2) { die(); return; }
+        continue;
+      }
+      const pts = hazardPositions(h);
+      for (const p of pts) {
+        if (Math.hypot(P.x - p.x, P.y - p.y) < p.r + R - 1) { die(); return; }
+      }
+    }
+  }
+
+  for (const d of drops) {
+    if (!d.got && Math.hypot(P.x - d.x, P.y - d.y) < R + 9) {
+      d.got = true; collected++;
+      pickup();
+      if (collected === drops.length) unlock();
+    }
+  }
+
+  if (collected === drops.length) {
+    if (Math.hypot(P.x - L.exit.x, P.y - L.exit.y) < R + 15) {
+      roomClear();
+      if (level + 1 >= LEVELS.length) { win(); return; }
+      loadLevel(level + 1);
+    }
+  }
+  if (shake > 0) shake *= 0.85;
+  if (deathFlash > 0) deathFlash--;
+}
+
+function drawHazards(list, muted) {
+  for (const h of list) {
+    if (h.t === 'laser') {
+      const on = laserOn(h);
+      const tt = ((frame + h.phase) % h.period) / h.period;
+      const warn = !on && tt > h.duty && tt > 1 - 0.12;
+      ctx.strokeStyle = on ? BLOOD : (warn ? 'rgba(194,43,28,0.35)' : 'rgba(111,103,84,0.25)');
+      ctx.lineWidth = on ? 6 : 2;
+      ctx.setLineDash(on ? [] : [6,8]);
+      ctx.beginPath(); ctx.moveTo(h.x1, h.y1); ctx.lineTo(h.x2, h.y2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = INK;
+      ctx.fillRect(h.x1-4, h.y1-4, 8, 8); ctx.fillRect(h.x2-4, h.y2-4, 8, 8);
+      continue;
+    }
+    if (h.t === 'pulse') {
+      const s = pulseState(h);
+      ctx.strokeStyle = 'rgba(194,43,28,0.3)';
+      ctx.lineWidth = 1.5; ctx.setLineDash([3,5]);
+      ctx.beginPath(); ctx.arc(h.cx, h.cy, h.rMax, 0, 7); ctx.stroke();
+      ctx.setLineDash([]);
+      if (s.on && s.r > 1) {
+        ctx.fillStyle = muted ? 'rgba(194,43,28,0.5)' : BLOOD;
+        ctx.beginPath(); ctx.arc(h.cx, h.cy, s.r, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = INK;
+      ctx.beginPath(); ctx.arc(h.cx, h.cy, 3, 0, 7); ctx.fill();
+      continue;
+    }
+    if (h.t === 'sweeper') {
+      ctx.strokeStyle = 'rgba(22,19,15,0.15)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(h.x1,h.y1); ctx.lineTo(h.x2,h.y2); ctx.stroke();
+    }
+    if (h.t === 'spinner') {
+      ctx.strokeStyle = 'rgba(22,19,15,0.1)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(h.cx, h.cy, h.rad, 0, 7); ctx.stroke();
+    }
+    const pts = hazardPositions(h);
+    for (const p of pts) {
+      ctx.fillStyle = muted ? 'rgba(194,43,28,0.5)' : BLOOD;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+      if (h.t === 'chaser') {
+        ctx.fillStyle = PAPER;
+        const a = Math.atan2(P.y - p.y, P.x - p.x);
+        ctx.beginPath(); ctx.arc(p.x + Math.cos(a)*4, p.y + Math.sin(a)*4, 3, 0, 7); ctx.fill();
+        ctx.fillStyle = INK;
+        ctx.beginPath(); ctx.arc(p.x + Math.cos(a)*5, p.y + Math.sin(a)*5, 1.4, 0, 7); ctx.fill();
+      }
+    }
+  }
+}
+
+function drawPlayer() {
+  const flick = invuln > 0 && (frame % 8 < 4);
+  if (!flick) {
+    ctx.fillStyle = INK;
+    ctx.fillRect(P.x - R, P.y - R, R*2, R*2);
+    ctx.fillStyle = BLOOD;
+    ctx.fillRect(P.x - 2, P.y - 2, 4, 4);
+  }
+}
+
+function drawTitle() {
+
+  ctx.strokeStyle = 'rgba(22,19,15,0.05)'; ctx.lineWidth = 1;
+  for (let x = 0; x <= LW; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,LH); ctx.stroke(); }
+  for (let y = 0; y <= LH; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(LW,y); ctx.stroke(); }
+
+  ctx.fillStyle = INK;
+  ctx.fillRect(0,0,LW,24); ctx.fillRect(0,LH-24,LW,24);
+  ctx.fillRect(0,0,24,LH); ctx.fillRect(LW-24,0,24,LH);
+
+  drawHazards(TITLE.hazards, true);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = INK;
+  ctx.font = '900 66px "Arial Narrow", Impact, sans-serif';
+  ctx.fillText('NOTHING', LW/2, 152);
+  ctx.fillText('PERSONAL', LW/2, 214);
+  const pw = ctx.measureText('PERSONAL').width;
+  ctx.fillStyle = BLOOD;
+  ctx.fillText('.', LW/2 + pw/2 + 12, 214);
+  ctx.fillStyle = DIM;
+  ctx.font = '12px "Arial Narrow", sans-serif';
+  ctx.fillText('EIGHT ROOMS. TOUCH NOTHING RED.', LW/2, 242);
+  ctx.fillStyle = 'rgba(111,103,84,0.75)';
+  ctx.font = 'italic 10px monospace';
+  ctx.fillText('(the red ones in here are harmless. enjoy it. it ends.)', LW/2, 262);
+
+  const d = TITLE.door;
+  const pulse = 1 + Math.sin(frame * 0.06) * 0.06;
+  ctx.save();
+  ctx.translate(d.x, d.y); ctx.scale(pulse, pulse);
+  ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.strokeRect(-d.w/2, -d.h/2, d.w, d.h);
+  ctx.fillStyle = BLOOD;
+  ctx.font = '900 16px "Arial Narrow", sans-serif';
+  ctx.fillText('START', 0, 6);
+  ctx.restore();
+  ctx.fillStyle = INK;
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('WALK IN', d.x, d.y + d.h/2 + 18);
+
+  ctx.fillStyle = DIM;
+  ctx.font = '11px monospace';
+  ctx.fillText('WASD / ARROWS — MOVE      SHIFT — CREEP', LW/2, LH - 58);
+  ctx.fillText('COLLECT EVERY DROP. THE EXIT COUNTS THEM.', LW/2, LH - 42);
+  ctx.textAlign = 'left';
+  drawPlayer();
+}
+
+function draw() {
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, LW, LH);
+  if (mode === 'title') { drawTitle(); return; }
+  if (!started) return;
+  const L = LEVELS[level];
+  ctx.save();
+  ctx.translate((Math.random()-0.5)*shake, (Math.random()-0.5)*shake);
+
+  ctx.strokeStyle = 'rgba(22,19,15,0.05)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= LW; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,LH); ctx.stroke(); }
+  for (let y = 0; y <= LH; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(LW,y); ctx.stroke(); }
+
+  ctx.fillStyle = INK;
+  for (const w of L.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+
+  const open = collected === drops.length;
+  ctx.strokeStyle = open ? INK : DIM;
+  ctx.lineWidth = 3;
+  ctx.setLineDash(open ? [] : [5,5]);
+  ctx.strokeRect(L.exit.x - 16, L.exit.y - 16, 32, 32);
+  ctx.setLineDash([]);
+  ctx.fillStyle = open ? INK : DIM;
+  ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(open ? 'OUT' : String(drops.length - collected), L.exit.x, L.exit.y + 4);
+  ctx.textAlign = 'left';
+
+  for (const d of drops) {
+    if (d.got) continue;
+    const bob = Math.sin(frame * 0.08 + d.x) * 2;
+    ctx.fillStyle = INK;
+    ctx.beginPath(); ctx.arc(d.x, d.y + bob, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = PAPER;
+    ctx.beginPath(); ctx.arc(d.x - 2, d.y + bob - 2, 1.6, 0, 7); ctx.fill();
+  }
+
+  drawHazards(hazards, false);
+
+  drawPlayer();
+
+  ctx.restore();
+
+  if (deathFlash > 0) {
+    ctx.fillStyle = `rgba(194,43,28,${deathFlash/14})`;
+    ctx.fillRect(0,0,LW,LH);
+  }
+
+  const d = document.getElementById('deaths');
+  d.textContent = deaths;
+  d.className = deaths >= 25 ? 'mad' : '';
+  if (!won) {
+    const t = ((performance.now() - startTime)/1000)|0;
+    document.getElementById('hTime').textContent = Math.floor(t/60) + ':' + String(t%60).padStart(2,'0');
+  }
+}
+
+function loop() { step(); draw(); requestAnimationFrame(loop); }
+loop();
+})();
+</script>
+</body>
+</html>
