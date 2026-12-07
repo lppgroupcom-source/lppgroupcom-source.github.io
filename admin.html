@@ -157,7 +157,7 @@ $("setup").addEventListener("submit",async function(e){e.preventDefault();var m=
     var ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},key,te.encode(token)));
     var json=JSON.stringify({v:1,iter:iter,salt:b64enc(salt),iv:b64enc(iv),ct:b64enc(ct)});
     await putFile(KEYFILE,te.encode(json),"Set up admin password",await getSha(KEYFILE))}
-  catch(err){msg(m,"Could not save the setup ("+err.message+").","err");return}
+  catch(err){msg(m,/^403/.test(err.message)?"Your token can read the site but not change it. On GitHub, edit the token and set Contents to Read and write (not Read-only), then try again.":"Could not save the setup ("+err.message+").","err");return}
   $("tok").value=$("npw").value=$("npw2").value="";$("setup").hidden=true;openEditor()});
 
 async function openEditor(){
@@ -187,7 +187,7 @@ $("tabCode").addEventListener("click",function(){if(mode==="code")return;$("code
 $("saveBtn").addEventListener("click",async function(){var m=$("edMsg"),html=currentHtml();msg(m,"Saving "+cur.path+"...");
   try{var r=await putFile(cur.path,te.encode(html),"Edit "+cur.path+" from admin",cur.sha);cur.sha=r.content.sha;cur.html=html;changed=false;
     msg(m,"Saved. The live site updates in about a minute.","good")}
-  catch(err){msg(m,"Could not save ("+err.message+"). If someone else changed this page, reload it and try again.","err")}});
+  catch(err){msg(m,/^403/.test(err.message)?"GitHub refused to save: the token is read-only. Edit the token on GitHub and set Contents to Read and write.":"Could not save ("+err.message+"). If someone else changed this page, reload it and try again.","err")}});
 $("lockBtn").addEventListener("click",function(){if(dirty()&&!confirm("You have unsaved changes. Lock anyway?"))return;changed=false;token=null;location.reload()});
 $("code").addEventListener("input",function(){changed=true});
 $("uploadBtn").addEventListener("click",function(){$("fileIn").click()});
