@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Snake</title>
+<style>
+  body { margin:0; background:#12081c; overflow:hidden; }
+  canvas { display:block; width:100vw; height:100vh; object-fit:contain; image-rendering:pixelated; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const CELL = 18, W = 26, H = 14;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+cv.width = W * CELL; cv.height = H * CELL;
+addEventListener('click', () => document.documentElement.requestFullscreen?.());
+
+const random = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+let snake, dir, nextdir, food, t, score, dead, speed;
+
+function restart() {
+  snake = [[5, 7], [4, 7], [3, 7]];
+  dir = [1, 0]; nextdir = [1, 0];
+  food = [random(2, W - 3), random(2, H - 3)];
+  t = 0; score = 0; dead = false; speed = 0.13;
+}
+
+let actx;
+function sound(freq, dur) {
+  actx = actx || new AudioContext();
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.1, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+  o.connect(g).connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + dur);
+}
+
+function draw() {
+  ctx.fillStyle = '#12081c'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = '#b07aff';
+  ctx.fillRect(0, 0, W * CELL, 6);
+  ctx.fillRect(0, H * CELL - 6, W * CELL, 6);
+  ctx.fillRect(0, 0, 6, H * CELL);
+  ctx.fillRect(W * CELL - 6, 0, 6, H * CELL);
+  ctx.fillStyle = '#ff6b81';
+  ctx.beginPath(); ctx.arc(food[0] * CELL + 9, food[1] * CELL + 9, 7, 0, Math.PI * 2); ctx.fill();
+  snake.forEach((seg, i) => {
+    ctx.fillStyle = i == 0 ? '#ffd97a' : '#7dffa8';
+    ctx.fillRect(seg[0] * CELL + 1, seg[1] * CELL + 1, CELL - 2, CELL - 2);
+  });
+  ctx.font = '14px monospace';
+  ctx.fillStyle = '#efe6f7'; ctx.fillText('SCORE ' + score, 12, 22);
+  if (dead) {
+    ctx.font = '18px monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff6b81'; ctx.fillText('GAME OVER - R to restart', W * CELL / 2, H * CELL / 2);
+    ctx.textAlign = 'left';
+  }
+}
+
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if ((k == 'arrowleft' || k == 'a') && dir[0] == 0) nextdir = [-1, 0];
+  if ((k == 'arrowright' || k == 'd') && dir[0] == 0) nextdir = [1, 0];
+  if ((k == 'arrowup' || k == 'w') && dir[1] == 0) nextdir = [0, -1];
+  if ((k == 'arrowdown' || k == 's') && dir[1] == 0) nextdir = [0, 1];
+  if (k == 'r' && dead) restart();
+  if (k == 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  if (k.startsWith('arrow')) e.preventDefault();
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (!dead) {
+    t += dt;
+    if (t >= speed) {
+      t = 0;
+      dir = nextdir;
+      const head = [snake[0][0] + dir[0], snake[0][1] + dir[1]];
+      if (head[0] < 1 || head[0] > W - 2 || head[1] < 1 || head[1] > H - 2) dead = true;
+      if (snake.some(seg => seg[0] == head[0] && seg[1] == head[1])) dead = true;
+
+      if (dead) sound(90, 0.4);
+      else {
+        snake.unshift(head);
+        if (head[0] == food[0] && head[1] == food[1]) {
+          score += 1;
+          speed = Math.max(0.06, speed - 0.004);
+          food = [random(2, W - 3), random(2, H - 3)];
+          sound(660, 0.08);
+        } else {
+          snake.pop();
+        }
+      }
+    }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
