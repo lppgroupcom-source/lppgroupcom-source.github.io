@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+        <!-- Primary Meta Tags -->
+        <title>Block Catcher - An Open Source WebGL Game</title>
+        <meta name="title" content="Block Catcher - An Open Source WebGL Game" />
+        <meta name="description" content="A synthwave-inspired WebGL block-catching game that will test your reflexes and captivate your senses." />
+        <meta name="theme-color" content="#FF0080">
+
+        <!-- Open Graph / Facebook -->
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://zerebos.github.io/BlockCatcher/" />
+        <meta property="og:title" content="Block Catcher - An Open Source WebGL Game" />
+        <meta property="og:description" content="A synthwave-inspired WebGL block-catching game that will test your reflexes and captivate your senses." />
+        <meta property="og:image" content="https://zerebos.github.io/BlockCatcher/assets/images/logo.png" />
+
+        <!-- Twitter -->
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta property="twitter:domain" content="zerebos.github.io">
+        <meta property="twitter:url" content="https://zerebos.github.io/BlockCatcher/" />
+        <meta name="twitter:title" content="Block Catcher - An Open Source WebGL Game" />
+        <meta name="twitter:description" content="A synthwave-inspired WebGL block-catching game that will test your reflexes and captivate your senses." />
+        <meta name="twitter:image" content="https://zerebos.github.io/BlockCatcher/assets/images/logo.png" />
+
+        <!-- Favicon Tags -->
+        <link rel="apple-touch-icon" sizes="180x180" href="https://zerebos.github.io/BlockCatcher/assets/favicon/apple-touch-icon.png" />
+        <link rel="icon" type="image/png" href="https://zerebos.github.io/BlockCatcher/assets/favicon/favicon-96x96.png" sizes="96x96" />
+        <link rel="icon" type="image/svg+xml" href="https://zerebos.github.io/BlockCatcher/assets/favicon/favicon.svg" />
+        <link rel="manifest" href="https://zerebos.github.io/BlockCatcher/assets/favicon/site.webmanifest" />
+        <link rel="shortcut icon" href="https://zerebos.github.io/BlockCatcher/assets/favicon/favicon.ico" />
+        <meta name="apple-mobile-web-app-title" content="BlockCatcher" />
+
+
+        
+        
+    <link rel="stylesheet" crossorigin href="./index-1xmsm4d8.css"><script type="module" crossorigin src="./index-0dv6asx0.js"></script></head>
+
+    <body>
+        <div id="forkongithub"><a href="https://github.com/zerebos/BlockCatcher" aria-label="View source code on GitHub">Find me on GitHub</a></div>
+
+        <header class="page-header">
+            <div class="logo">
+                <div class="logo-text">
+                    <span class="logo-block">BLOCK</span>
+                    <span class="logo-catcher">CATCHER</span>
+                </div>
+                <div class="logo-accents" aria-hidden="true">
+                    <span class="logo-accent logo-accent-pink">▮</span>
+                    <span class="logo-accent logo-accent-purple">▮</span>
+                    <span class="logo-accent logo-accent-cyan">▮</span>
+                </div>
+                <div class="logo-underline"></div>
+            </div>
+        </header>
+
+        <main class="game-container">
+            <div class="flex column" id="game-display" role="main" aria-labelledby="game-title">
+                <h2 id="game-title" class="sr-only">Block Catcher Game</h2>
+
+                <div class="flex" id="canvas-wrap">
+                    <div class="flex flex-space-evenly" id="hud" role="status" aria-live="polite" aria-label="Game statistics">
+                        <span>Points: <span id="score" aria-label="Current score">0</span></span>
+                        <span>Time: <span id="time" aria-label="Time remaining">01:00</span></span>
+                        <div class="audio-control" role="group" aria-label="Audio controls">
+                            <label for="volume-slider" class="sr-only">Audio volume</label>
+                            <input type="range"
+                                   id="volume-slider"
+                                   min="0"
+                                   max="100"
+                                   value="60"
+                                   aria-label="Audio volume percentage"
+                                   class="volume-slider">
+                            <span id="volume-icon" class="volume-icon" aria-hidden="true">🔊</span>
+                        </div>
+                    </div>
+
+                    <canvas id="gl-canvas"
+                            width="512"
+                            height="512"
+                            role="application"
+                            aria-label="Block Catcher game canvas. Use left and right arrow keys to move the player bar and catch falling blocks. Press space to start."
+                            tabindex="0"
+                            aria-describedby="game-instructions"></canvas>
+
+                    <div class="flex column flex-justify-center overlay" role="dialog" aria-live="assertive">
+                        <span id="status" aria-label="Game status"></span>
+                        <span id="play" aria-label="Game instructions">Press SPACE to play!</span>
+                    </div>
+                </div>
+
+                <div id="game-instructions" class="sr-only">
+                    Use the left and right arrow keys to move your player bar.
+                    Catch falling blocks to score points. Pink blocks are worth 1 point,
+                    purple blocks are worth 5 points, and cyan blocks are worth 25 points.
+                    Try to score 500 points before time runs out. Press space to start or restart the game.
+                </div>
+            </div>
+        </main>
+
+        <section class="info-cards" role="complementary" aria-labelledby="info-heading">
+            <h2 id="info-heading" class="sr-only">Game Information</h2>
+
+            <div class="info-card" aria-labelledby="info-section">
+                <h3 id="info-section">Game Info</h3>
+                <p class="blurb">Try to get 500 points before time runs out! Move your player bar to catch falling blocks of different values.</p>
+                <div class="star-wrap">
+                    <iframe src="https://ghbtns.com/github-btn.html?user=zerebos&repo=BlockCatcher&type=star&count=true&size=large" frameborder="0" scrolling="0" width="120" height="30" title="GitHub star button for BlockCatcher repository"></iframe>
+                </div>
+            </div>
+
+            <div class="info-card" aria-labelledby="controls-section">
+                <h3 id="controls-section">Controls</h3>
+                <div class="controls-grid">
+                    <div class="control-item">
+                        <kbd aria-label="Left arrow key">&larr;</kbd>
+                        <span>Move Left</span>
+                    </div>
+                    <div class="control-item">
+                        <kbd aria-label="Right arrow key">&rarr;</kbd>
+                        <span>Move Right</span>
+                    </div>
+                    <div class="control-item">
+                        <kbd aria-label="Space bar">SPACE</kbd>
+                        <span>Start Game</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="info-card" aria-labelledby="scoring-section">
+                <h3 id="scoring-section">Scoring</h3>
+                <div class="scoring-grid">
+                    <div class="score-item">
+                        <var class="pink" aria-label="1 point">1 pt</var>
+                        <span>Pink Blocks</span>
+                    </div>
+                    <div class="score-item">
+                        <var class="purple" aria-label="5 points">5 pts</var>
+                        <span>Purple Blocks</span>
+                    </div>
+                    <div class="score-item">
+                        <var class="cyan" aria-label="25 points">25 pts</var>
+                        <span>Cyan Blocks</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </body>
+</html>
+
+

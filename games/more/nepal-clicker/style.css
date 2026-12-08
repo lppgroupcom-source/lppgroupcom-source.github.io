@@ -1,0 +1,202 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat&display=swap');
+
+body {
+    background-color: rgb(9, 100, 165);
+    margin: 0px;
+    padding: 0px;
+    font-family: 'Montserrat', sans-serif;
+}
+
+.unselectable {
+    user-select: none;
+}
+
+.titlediv {
+    width: 50%;
+    background-color: rgba(0, 0, 0, 0.3);
+    border-radius: 20px;
+}
+
+#moneybutton {
+    border: none;
+    background-color: rgb(9, 100, 165);
+}
+
+#rupee {
+    height: 100px;
+    width: 100px;
+    cursor: pointer;
+    position: relative;
+    transition: all ease-in-out 0.1s;
+}
+
+#rupee:hover {
+    transform: scale(1.25);
+}
+
+#rupee:active {
+    transform: scale(1.15);
+}
+
+
+.center {
+    text-align: center;
+    width: 100%;
+}
+
+#buybutton {
+    background-color: rgb(106, 153, 0);
+    color: black;
+    cursor: pointer;
+    float: right;
+    height: 45px;
+    border-radius: 20px;
+    width: 65px;
+    margin-left: 10px;
+    transition: all ease-in-out 0.1s;
+    font-size: 20px;
+    font-family: 'Montserrat', sans-serif;
+    font-weight: bold;
+}
+
+#buybutton:active {
+    transform: scale(0.85);
+}
+
+.worker {
+    float: right;
+    background-color: rgba(109, 49, 7, 0.4);
+    height: 45px;
+    border-radius: 20px;
+    line-height: 45px;
+    padding-left: 5px;
+    padding-right: 5px;
+    border: solid;
+    border-width: 2px;
+    margin: 4px;
+}
+
+.workercontainer {
+    display: flex;
+    flex-direction: column;
+    float: right;
+    margin-right: 20px;
+    width: 50%;
+}
+
+.purchasecontainer {
+    width: 100%;
+    display: flex;
+}
+
+.upgrades {
+    margin-left: 20px;
+    float: left;
+    display: flex;
+    height: 342px;
+    width: 50%;
+    display: flex;
+    flex-direction: column;
+}
+.docshider {
+    visibility: visible;
+}
+
+.upgrade {
+    background-color: rgba(109, 49, 7, 0.4);
+    height: 45px;
+    border-radius: 20px;
+    line-height: 45px;
+    padding-left: 5px;
+    padding-right: 5px;
+    border: solid;
+    border-width: 2px;
+    margin: 4px;
+    float: left;
+    width: 80%;
+}
+
+/* upgrades */
+.docsupgrade {
+    background-color: rgba(109, 49, 7, 0.4);
+    height: 45px;
+    border-radius: 20px;
+    line-height: 45px;
+    padding-left: 5px;
+    padding-right: 5px;
+    border: solid;
+    border-width: 2px;
+    margin: 4px;
+    width: 80%;
+    float: left;
+}
+
+.docshider .show {
+    visibility: visible;
+    pointer-events: all;
+}
+
+.docshider .hide {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+/* victory popup */
+.centerpopup {
+    z-index: 5;
+    pointer-events: none;
+    text-align: center;
+    align-items: center;
+    position: fixed;
+    width: 100%;
+    margin: 0px;
+    padding: 0px;
+    height: 500px;
+}
+
+.victory {
+    visibility: hidden;
+    background-color: grey;
+    text-align: center;
+    height: 500px;
+    padding-top: 100px;
+}
+
+.freeplaybutton {
+    margin-top: 25px;
+    background-color: red;
+    width: 200px;
+    height: 85px;
+    cursor: pointer;
+    margin-bottom: 25px;
+}
+
+.centerpopup .show {
+ visibility: visible;
+ pointer-events: all;
+}
+
+.centerpopup .hide {
+ visibility: hidden;
+ pointer-events: none;
+}
+
+.saveload {
+    width: 100%;
+    margin-top: 65px;
+}
+
+.SLButton {
+    width: 150px;
+    height: 75px;
+    background-color: crimson;
+    margin: 0px 25px 0px 25px;
+    border-radius: 12px;
+    font-family: 'Montserrat', sans-serif;
+    font-weight: bold;
+    transition: all ease-in-out 0.1s;
+}
+
+.SLButton:active {
+    scale: 1.15;
+}
