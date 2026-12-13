@@ -22,22 +22,42 @@
 <link rel="stylesheet" href="assets/style.css">
 <style>
 [hidden]{display:none!important}
-.admin{padding-block:56px 80px}
-.admin .inner{display:flex;flex-direction:column;gap:18px}
+.admin{padding-block:40px 60px}
+.admin>.inner{display:flex;flex-direction:column;gap:16px}
+.admin.wide>.inner{max-width:none}
 .panel{background:var(--alt);border-radius:18px;padding:26px;display:flex;flex-direction:column;gap:14px;max-width:560px}
-.panel label{font-weight:600;font-size:.95rem;display:flex;flex-direction:column;gap:6px}
-.panel input,.bar select{font:inherit;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.panel label,.side label{font-weight:600;font-size:.9rem;display:flex;flex-direction:column;gap:6px}
+.panel input,.bar select,.side input,.side select,.side textarea{font:inherit;font-weight:400;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .msg{font-size:.95rem;color:var(--muted);min-height:1.4em}
 .msg.err{color:#d70015}.msg.good{color:#248a3d}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;position:sticky;top:56px;z-index:5;background:var(--bg);padding-block:10px;border-bottom:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:56px;z-index:5;background:var(--bg);padding-block:10px;border-bottom:1px solid var(--line)}
 .bar .sp{flex:1}
-.tabs button{font:500 .9rem/1 var(--font);padding:9px 14px;border-radius:980px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
-.tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
-button.btn{cursor:pointer}
-#frame{width:100%;height:75vh;border:1px solid var(--line);border-radius:14px;background:#fff}
-#code{width:100%;height:75vh;font:13px/1.5 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--alt);color:var(--ink)}
-.hint{font-size:.88rem;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:980px;overflow:hidden}
+.seg button{font:500 .85rem/1 var(--font);padding:9px 13px;border:0;background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+button.btn{cursor:pointer;padding:10px 16px;font-size:.9rem}
+.work{display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.work{grid-template-columns:1fr}}
+.side{position:sticky;top:120px;max-height:calc(100vh - 140px);overflow:auto;background:var(--alt);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.side h3{font-size:.95rem}
+.side .tabs{display:flex;gap:4px;flex-wrap:wrap}
+.side .tabs button{font:500 .8rem/1 var(--font);padding:7px 10px;border-radius:980px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.side .tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.lib{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lib button{font:500 .82rem/1.25 var(--font);text-align:left;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;min-height:54px}
+.lib button:hover{border-color:var(--accent)}
+.lib small{display:block;color:var(--muted);font-weight:400;margin-top:3px}
+.stage{display:flex;justify-content:center;background:var(--alt);border-radius:14px;padding:10px}
+#frame{width:100%;height:78vh;border:1px solid var(--line);border-radius:10px;background:#fff;transition:width .2s}
+#frame.phone{width:390px}
+#code,#blockCode{width:100%;font:13px/1.5 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);color:var(--ink)}
+#code{height:78vh}
+#blockCode{height:320px}
+.hint{font-size:.85rem;color:var(--muted)}
 ol.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:.95rem}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+dialog{border:0;border-radius:16px;padding:20px;width:min(720px,92vw);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
 </style>
 </head>
 <body>
@@ -87,19 +107,73 @@ ol.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;col
   <section id="editor" hidden>
     <div class="bar">
       <select id="pageSel" aria-label="Page to edit"></select>
-      <div class="tabs"><button type="button" id="tabVisual" aria-pressed="true">Visual</button> <button type="button" id="tabCode" aria-pressed="false">Code</button></div>
+      <button class="btn" type="button" id="newPageBtn">+ New page</button>
+      <button class="btn" type="button" id="undoBtn" disabled>Undo</button>
+      <div class="seg"><button type="button" id="tabVisual" aria-pressed="true">Builder</button><button type="button" id="tabCode" aria-pressed="false">Code</button></div>
+      <div class="seg"><button type="button" id="vDesk" aria-pressed="true">Computer</button><button type="button" id="vPhone" aria-pressed="false">Phone</button></div>
       <span class="sp"></span>
-      <button class="btn" type="button" id="uploadBtn">Upload a file</button>
+      <a class="btn" id="viewLive" href="#" target="_blank" rel="noopener">View live</a>
       <button class="btn solid" type="button" id="saveBtn">Save</button>
       <button class="btn" type="button" id="lockBtn">Lock</button>
     </div>
     <p class="msg" id="edMsg"></p>
-    <p class="hint">Visual: click any text and type. Double-click a picture to replace it. Code: edit the page's HTML directly.</p>
-    <iframe id="frame" title="Page being edited" sandbox="allow-same-origin"></iframe>
-    <textarea id="code" spellcheck="false" hidden aria-label="Page HTML"></textarea>
+    <div class="work">
+      <aside class="side" aria-label="Builder tools">
+        <div class="tabs" role="tablist">
+          <button type="button" data-tab="add" aria-pressed="true">Add</button>
+          <button type="button" data-tab="sel" aria-pressed="false">Selected</button>
+          <button type="button" data-tab="page" aria-pressed="false">Page</button>
+          <button type="button" data-tab="files" aria-pressed="false">Files</button>
+        </div>
+        <div data-panel="add">
+          <p class="hint">Click a block to add it under the selected block (or at the end). Hover a block on the page for move, copy, HTML and delete.</p>
+          <div class="lib" id="lib"></div>
+        </div>
+        <div data-panel="sel" hidden>
+          <p class="hint" id="selNone">Click a link, button or picture on the page to change it here. Click text to type.</p>
+          <div id="linkBox" hidden>
+            <h3>Link or button</h3>
+            <label>Text<input id="lnText"></label>
+            <label>Goes to<input id="lnHref" placeholder="products.html or https://..."></label>
+            <label>Style<select id="lnStyle"><option value="">Plain link</option><option value="btn solid">Filled button</option><option value="btn">Outline button</option></select></label>
+            <label class="row" style="flex-direction:row;align-items:center"><input type="checkbox" id="lnNew"> Open in a new tab</label>
+            <div class="row"><button class="btn solid" type="button" id="lnApply">Apply</button><button class="btn" type="button" id="lnRemove">Remove</button></div>
+          </div>
+          <div id="imgBox" hidden>
+            <h3>Picture</h3>
+            <label>Picture address<input id="imText"></label>
+            <label>Description (for screen readers)<input id="imAlt"></label>
+            <div class="row"><button class="btn solid" type="button" id="imApply">Apply</button><button class="btn" type="button" id="imUpload">Upload new</button><button class="btn" type="button" id="imRemove">Remove</button></div>
+          </div>
+        </div>
+        <div data-panel="page" hidden>
+          <label>Page title (browser tab)<input id="pgTitle"></label>
+          <label>Description (search results)<textarea id="pgDesc" rows="3"></textarea></label>
+          <button class="btn" type="button" id="pgApply">Apply</button>
+          <p class="hint">New pages: tick below before saving to add the page to the menu on every page.</p>
+          <label class="row" style="flex-direction:row;align-items:center"><input type="checkbox" id="pgMenu"> Show this page in the menu</label>
+          <label>Menu name<input id="pgMenuName"></label>
+        </div>
+        <div data-panel="files" hidden>
+          <p class="hint">Upload a file (up to 25 MB) into downloads/, then link a button to it.</p>
+          <button class="btn" type="button" id="uploadBtn">Upload a file</button>
+          <p class="hint" id="lastUpload"></p>
+        </div>
+      </aside>
+      <div>
+        <div class="stage"><iframe id="frame" title="Page being edited"></iframe></div>
+        <textarea id="code" spellcheck="false" hidden aria-label="Page HTML"></textarea>
+      </div>
+    </div>
     <input type="file" id="fileIn" hidden>
     <input type="file" id="imgIn" accept="image/*" hidden>
   </section>
+
+  <dialog id="blockDlg">
+    <h3>Block HTML</h3>
+    <textarea id="blockCode" spellcheck="false" aria-label="Block HTML"></textarea>
+    <div class="row" style="margin-top:12px"><button class="btn solid" type="button" id="blockApply">Apply</button><button class="btn" type="button" id="blockCancel">Cancel</button></div>
+  </dialog>
 </div>
 </main>
 <footer>
@@ -127,83 +201,201 @@ ol.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;col
 (function(){
 "use strict";
 var OWNER="lppgroupcom-source", REPO="lppgroupcom-source.github.io", BRANCH="main", SITE="https://lppgroupcom-source.github.io/", KEYFILE="admin-key.json";
-var API="https://api.github.com/repos/"+OWNER+"/"+REPO+"/contents/";
-var token=null, cur=null, mode="visual", changed=false;
+var RAPI="https://api.github.com/repos/"+OWNER+"/"+REPO+"/";
+var token=null, cur=null, mode="visual", changed=false, scripts=[], selBlock=null, selLink=null, selImg=null, history=[], pages=[];
 function $(id){return document.getElementById(id)}
 function msg(el,t,cls){el.textContent=t;el.className="msg"+(cls?" "+cls:"")}
+var te=new TextEncoder(), td=new TextDecoder();
 function b64enc(bytes){var s="",i;for(i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s)}
 function b64dec(str){var s=atob(str.replace(/\s/g,"")),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b}
-var te=new TextEncoder(), td=new TextDecoder();
 async function deriveKey(pw,salt,iter){var base=await crypto.subtle.importKey("raw",te.encode(pw),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:salt,iterations:iter},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
-async function gh(path,opts){opts=opts||{};opts.headers=Object.assign({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},opts.headers||{});var r=await fetch(API+path,opts);if(!r.ok){var t="";try{t=(await r.json()).message}catch(e){}throw new Error(r.status+(t?": "+t:""))}return r.json()}
-async function putFile(path,bytes,message,sha){var body={message:message,content:b64enc(bytes),branch:BRANCH};if(sha)body.sha=sha;return gh(encodeURI(path),{method:"PUT",body:JSON.stringify(body)})}
-async function getSha(path){try{return (await gh(encodeURI(path)+"?ref="+BRANCH)).sha}catch(e){return null}}
+async function gh(path,opts){opts=opts||{};opts.headers=Object.assign({"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},opts.headers||{});var r=await fetch(RAPI+path,opts);if(!r.ok){var t="";try{t=(await r.json()).message}catch(e){}throw new Error(r.status+(t?": "+t:""))}return r.status===204?null:r.json()}
+function contents(path){return "contents/"+encodeURI(path)}
+async function getSha(path){try{return (await gh(contents(path)+"?ref="+BRANCH)).sha}catch(e){return null}}
+async function putFile(path,bytes,message,sha){var body={message:message,content:b64enc(bytes),branch:BRANCH};if(sha)body.sha=sha;return gh(contents(path),{method:"PUT",body:JSON.stringify(body)})}
+async function readText(path){var f=await gh(contents(path)+"?ref="+BRANCH);return td.decode(b64dec(f.content))}
+async function commitFiles(files,message){
+  var ref=await gh("git/ref/heads/"+BRANCH), base=await gh("git/commits/"+ref.object.sha), tree=[];
+  for(var p in files){var blob=await gh("git/blobs",{method:"POST",body:JSON.stringify({content:b64enc(te.encode(files[p])),encoding:"base64"})});tree.push({path:p,mode:"100644",type:"blob",sha:blob.sha})}
+  var t=await gh("git/trees",{method:"POST",body:JSON.stringify({base_tree:base.tree.sha,tree:tree})});
+  var c=await gh("git/commits",{method:"POST",body:JSON.stringify({message:message,tree:t.sha,parents:[ref.object.sha]})});
+  await gh("git/refs/heads/"+BRANCH,{method:"PATCH",body:JSON.stringify({sha:c.sha})})}
+function badWrite(err){return /^403/.test(err.message)?"GitHub refused: the token is read-only. Edit the token on GitHub and set Contents to Read and write.":err.message}
 
-async function start(){
-  var r=await fetch(KEYFILE+"?t="+Date.now(),{cache:"no-store"}).catch(function(){return null});
-  if(r&&r.ok){window.__key=await r.json();$("login").hidden=false;$("pw").focus()}else{$("setup").hidden=false}
-}
+/* ---------- unlock ---------- */
+async function start(){var r=await fetch(KEYFILE+"?t="+Date.now(),{cache:"no-store"}).catch(function(){return null});
+  if(r&&r.ok){window.__key=await r.json();$("login").hidden=false;$("pw").focus()}else{$("setup").hidden=false}}
 $("login").addEventListener("submit",async function(e){e.preventDefault();var m=$("loginMsg");msg(m,"Checking...");
-  try{var k=window.__key,key=await deriveKey($("pw").value,b64dec(k.salt),k.iter);
-    var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64dec(k.iv)},key,b64dec(k.ct));token=td.decode(pt)}
-  catch(err){msg(m,"Wrong password.","err");return}
-  try{await gh("?ref="+BRANCH)}catch(err){token=null;msg(m,"The password is right, but GitHub refused the saved token ("+err.message+"). It may have expired. Delete admin-key.json in the repo to set it up again.","err");return}
+  try{var k=window.__key,key=await deriveKey($("pw").value,b64dec(k.salt),k.iter);token=td.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64dec(k.iv)},key,b64dec(k.ct)))}catch(err){msg(m,"Wrong password.","err");return}
+  try{await gh(contents("")+"?ref="+BRANCH)}catch(err){token=null;msg(m,"The password is right, but GitHub refused the saved token ("+err.message+"). It may have expired. Delete admin-key.json in the repo to set it up again.","err");return}
   $("pw").value="";$("login").hidden=true;openEditor()});
 $("setup").addEventListener("submit",async function(e){e.preventDefault();var m=$("setupMsg");
   if($("npw").value!==$("npw2").value){msg(m,"The two passwords are different.","err");return}
   token=$("tok").value.trim();msg(m,"Checking the token...");
-  try{await gh("?ref="+BRANCH)}catch(err){token=null;msg(m,"GitHub refused that token ("+err.message+"). Check it has Contents: Read and write on lppgroupcom-source.github.io.","err");return}
-  try{var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),iter=600000;
-    var key=await deriveKey($("npw").value,salt,iter);
+  try{await gh(contents("")+"?ref="+BRANCH)}catch(err){token=null;msg(m,"GitHub refused that token ("+err.message+").","err");return}
+  try{var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),iter=600000,key=await deriveKey($("npw").value,salt,iter);
     var ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:iv},key,te.encode(token)));
-    var json=JSON.stringify({v:1,iter:iter,salt:b64enc(salt),iv:b64enc(iv),ct:b64enc(ct)});
-    await putFile(KEYFILE,te.encode(json),"Set up admin password",await getSha(KEYFILE))}
-  catch(err){msg(m,/^403/.test(err.message)?"Your token can read the site but not change it. On GitHub, edit the token and set Contents to Read and write (not Read-only), then try again.":"Could not save the setup ("+err.message+").","err");return}
+    await putFile(KEYFILE,te.encode(JSON.stringify({v:1,iter:iter,salt:b64enc(salt),iv:b64enc(iv),ct:b64enc(ct)})),"Set up admin password",await getSha(KEYFILE))}
+  catch(err){msg(m,"Could not save the setup ("+badWrite(err)+").","err");return}
   $("tok").value=$("npw").value=$("npw2").value="";$("setup").hidden=true;openEditor()});
 
-async function openEditor(){
-  $("editor").hidden=false;var sel=$("pageSel");sel.innerHTML="";
-  var list=await gh("?ref="+BRANCH);
-  list.filter(function(f){return f.type==="file"&&/\.html$/.test(f.name)&&f.name!=="admin.html"}).forEach(function(f){var o=document.createElement("option");o.value=f.path;o.textContent=f.name;sel.appendChild(o)});
-  sel.value="index.html";loadPage(sel.value)}
-$("pageSel").addEventListener("change",function(){if(cur&&dirty()&&!confirm("You have unsaved changes on "+cur.path+". Leave them?")){this.value=cur.path;return}loadPage(this.value)});
+/* ---------- block library ---------- */
+var IMG="assets/share.png";
+function tile(i){var g=["graze","cube-dash","straya-simulator","blockworld"][i%4];return '<a class="tile" href="#"><img src="assets/games/'+g+'.jpg" alt="" loading="lazy" width="640" height="360"><div><h3>Name</h3><p>Short description.</p></div></a>'}
+var LIB=[
+ ["Hero","Big headline with buttons and the cube",'<header class="hero"><div class="inner"><div class="hero-text"><p class="label">Label</p><h1>Big <em>headline</em><br>goes here</h1><p class="hero-sub">Say what this page is about in a sentence or two.</p><div class="cta"><a class="btn solid" href="products.html">Main button</a><a class="btn" href="games.html">Second button</a></div></div><div class="cube" role="img" aria-label="The LPP logo, a lavender cube with two eyes"></div></div></header>'],
+ ["Text","Label, heading and paragraphs",'<section><div class="inner"><p class="label">Label</p><h2>Heading</h2><p class="lede">A bigger intro sentence.</p><p>Normal paragraph text. Click to type.</p></div></section>'],
+ ["Cards","Three boxes side by side",'<section><div class="inner"><h2>Heading</h2><div class="grid">'+[1,2,3].map(function(){return '<div class="card"><div class="label">Label</div><h3>Title</h3><p>A sentence about this.</p></div>'}).join("")+'</div></div></section>'],
+ ["Numbers","Row of big numbers",'<section><div class="inner"><div class="stats">'+[["5","products"],["2","people"],["26","games"],["2026","founded"]].map(function(x){return '<div><b>'+x[0]+'</b><span>'+x[1]+'</span></div>'}).join("")+'</div></div></section>'],
+ ["Feature list","Two columns of bullet points",'<section><div class="inner"><h2>What it does</h2><div class="split"><ul class="feat"><li><strong>Bold start.</strong> Then the rest.</li><li><strong>Another.</strong> Point here.</li></ul><ul class="feat"><li><strong>Third.</strong> Point here.</li><li><strong>Fourth.</strong> Point here.</li></ul></div></div></section>'],
+ ["Product","Text and buttons beside a picture",'<section><div class="inner"><article class="product"><div><div class="label">Label</div><h2 class="h3">Product name</h2><p>What it is, in a sentence.</p><ul class="feat"><li>A feature.</li><li>Another feature.</li></ul><div class="cta"><a class="btn solid" href="buy.html">Download</a><a class="btn" href="products.html">Learn more</a></div></div><div><img class="shot" src="'+IMG+'" alt=""></div></article></div></section>'],
+ ["Picture","One big picture with a caption",'<section><div class="inner"><figure><img class="shot" src="'+IMG+'" alt=""><figcaption>Caption</figcaption></figure></div></section>'],
+ ["Video","A video player",'<section><div class="inner"><video controls playsinline preload="none" poster="assets/soy-poster.jpg"><source src="assets/soy-browser-film.mp4" type="video/mp4"></video></div></section>'],
+ ["Buttons","A row of buttons",'<section><div class="inner"><div class="cta"><a class="btn solid" href="#">Button</a><a class="btn" href="#">Button</a></div></div></section>'],
+ ["Game tiles","Clickable tiles with pictures",'<section><div class="inner"><h2>Games</h2><div class="tiles">'+[0,1,2,3].map(tile).join("")+'</div></div></section>'],
+ ["Scrolling strip","Cards that slide past forever",'<section class="try"><div class="inner"><p class="label">Label</p><h2>So much to try.</h2><p class="lede">One line under the heading.</p></div><div class="marquee"><div class="track">'+[0,1].map(function(h){var set=[0,1,2,3].map(function(i){var g=["graze","cube-dash","straya-simulator","blockworld"][i];return '<a class="m-tile" href="#"'+(h?' tabindex="-1"':'')+'><img src="assets/games/'+g+'.jpg" alt="" loading="lazy" class="cover"><span><strong>Name</strong><small>Type</small></span></a><i class="m-cube" style="--c:'+["#a48bff","#2bd9b0","#ff6b8b","#ffcc4d"][i]+'"></i>'}).join("");return '<div class="set"'+(h?' aria-hidden="true"':'')+'>'+set+'</div>'}).join("")+'</div></div></section>'],
+ ["Questions","Click-to-open questions",'<section><div class="inner"><h2>Questions</h2><div class="faq">'+[1,2,3].map(function(){return '<details><summary>A question?</summary><p>The answer.</p></details>'}).join("")+'</div></div></section>'],
+ ["Spike divider","The pink spike line",'<div class="ledge" aria-hidden="true"></div>'],
+ ["Custom HTML","Write your own HTML",'<section><div class="inner"><p>Custom block. Hover it and press HTML to write your own.</p></div></section>']];
+LIB.forEach(function(b,i){var bt=document.createElement("button");bt.type="button";bt.innerHTML=b[0]+"<small>"+b[1]+"</small>";bt.addEventListener("click",function(){insertBlock(b[2])});$("lib").appendChild(bt)});
+
+/* ---------- pages ---------- */
+async function openEditor(){$("editor").hidden=false;document.querySelector(".admin").classList.add("wide");await listPages();$("pageSel").value="index.html";loadPage("index.html")}
+async function listPages(){var sel=$("pageSel"),keep=cur&&cur.isNew?cur.path:null;sel.innerHTML="";
+  var list=await gh(contents("")+"?ref="+BRANCH);pages=list.filter(function(f){return f.type==="file"&&/\.html$/.test(f.name)&&f.name!=="admin.html"}).map(function(f){return f.path});
+  if(keep&&pages.indexOf(keep)<0)pages.push(keep);
+  pages.forEach(function(p){var o=document.createElement("option");o.value=p;o.textContent=p;sel.appendChild(o)})}
+$("pageSel").addEventListener("change",function(){if(cur&&changed&&!confirm("You have unsaved changes on "+cur.path+". Leave them?")){this.value=cur.path;return}loadPage(this.value)});
 async function loadPage(path){var m=$("edMsg");msg(m,"Loading "+path+"...");
-  var f=await gh(encodeURI(path)+"?ref="+BRANCH);cur={path:path,sha:f.sha,html:td.decode(b64dec(f.content))};
-  $("code").value=cur.html;changed=false;showVisual(cur.html);msg(m,"Editing "+path+".")}
-function showVisual(html){
-  var dir=cur.path.indexOf("/")>=0?cur.path.replace(/[^\/]*$/,""):"";
-  var inj='<base href="'+SITE+dir+'" data-admin><style data-admin>[contenteditable]:focus,body:focus{outline:none}*:hover>img,img:hover{outline:2px dashed #6b46e5}</style>';
-  var doc=html.replace(/<head([^>]*)>/i,function(m){return m+inj});
-  var fr=$("frame");fr.onload=function(){var d=fr.contentDocument;d.designMode="on";d.addEventListener("input",function(){changed=true});
-    d.addEventListener("click",function(ev){var a=ev.target.closest&&ev.target.closest("a");if(a)ev.preventDefault()},true);
-    d.addEventListener("dblclick",function(ev){if(ev.target.tagName==="IMG"){window.__img=ev.target;$("imgIn").click()}})};
-  fr.srcdoc=doc}
-function visualHtml(){var d=$("frame").contentDocument;if(!d||!d.documentElement)return cur.html;
-  var c=d.documentElement.cloneNode(true);c.querySelectorAll("[data-admin]").forEach(function(n){n.remove()});
-  return "<!DOCTYPE html>\n"+c.outerHTML+"\n"}
+  try{cur={path:path,html:await readText(path)}}catch(err){msg(m,"Could not load "+path+" ("+err.message+").","err");return}
+  history=[];$("undoBtn").disabled=true;changed=false;$("viewLive").href=SITE+path;
+  $("pgMenu").checked=false;$("pgMenuName").value="";
+  if(mode==="code")$("code").value=cur.html;else showVisual(cur.html);msg(m,"Editing "+path+".")}
+
+/* scripts are parked while editing so nothing on the page runs inside the editor */
+function park(html){scripts=[];return html.replace(/<script\b[\s\S]*?<\/script>/gi,function(s){scripts.push(s);return '<template data-parked="'+(scripts.length-1)+'"></template>'})}
+function unpark(html){return html.replace(/<template data-parked="(\d+)"><\/template>/g,function(m,i){return scripts[+i]||""})}
+var EDCSS='[data-admin]{all:initial}.lpp-ed-bar{position:absolute;z-index:99999;display:flex;gap:4px;font:600 12px/1 -apple-system,sans-serif}.lpp-ed-bar button{all:initial;font:600 12px/1 -apple-system,sans-serif;background:#1d1d1f;color:#fff;padding:7px 9px;border-radius:8px;cursor:pointer}.lpp-ed-bar button.del{background:#d70015}.lpp-sel{outline:3px solid #6b46e5!important;outline-offset:-3px}.lpp-hov{outline:2px dashed #a48bff!important;outline-offset:-2px}img:hover{outline:2px dashed #6b46e5;cursor:pointer}a:hover{cursor:pointer}';
+function showVisual(html){var doc=park(html).replace(/<head([^>]*)>/i,function(m){return m+'<base href="'+SITE+'" data-admin><style data-admin>'+EDCSS+'</style>'});
+  var fr=$("frame");fr.onload=function(){setupFrame(fr.contentDocument)};fr.srcdoc=doc}
+function main(){var d=$("frame").contentDocument;return d&&(d.querySelector("main")||d.body)}
+function blocks(){var m=main();return m?Array.prototype.filter.call(m.children,function(c){return !c.hasAttribute("data-admin")&&c.tagName!=="TEMPLATE"}):[]}
+function blockOf(el){var m=main();while(el&&el.parentElement&&el.parentElement!==m)el=el.parentElement;return el&&el.parentElement===m&&!el.hasAttribute("data-admin")?el:null}
+function setupFrame(d){d.designMode="on";
+  var bar=d.createElement("div");bar.className="lpp-ed-bar";bar.setAttribute("data-admin","");bar.contentEditable="false";bar.hidden=true;
+  [["↑","up"],["↓","down"],["Copy","dup"],["HTML","html"],["Delete","del"]].forEach(function(b){var x=d.createElement("button");x.type="button";x.textContent=b[0];x.dataset.act=b[1];if(b[1]==="del")x.className="del";bar.appendChild(x)});
+  d.body.appendChild(bar);var hov=null;
+  function place(b){if(!b){bar.hidden=true;return}var r=b.getBoundingClientRect();bar.hidden=false;bar.style.top=(r.top+d.defaultView.scrollY+8)+"px";bar.style.left=(Math.max(8,r.right+d.defaultView.scrollX-bar.offsetWidth-8))+"px"}
+  d.addEventListener("mouseover",function(ev){if(bar.contains(ev.target))return;var b=blockOf(ev.target);if(b===hov)return;if(hov)hov.classList.remove("lpp-hov");hov=b;if(b){b.classList.add("lpp-hov");place(b)}});
+  bar.addEventListener("mousedown",function(ev){ev.preventDefault()});
+  bar.addEventListener("click",function(ev){var a=ev.target.dataset&&ev.target.dataset.act;if(!a||!hov)return;ev.preventDefault();blockAction(a,hov);place(hov&&hov.isConnected?hov:null)});
+  d.addEventListener("click",function(ev){if(bar.contains(ev.target))return;var a=ev.target.closest&&ev.target.closest("a");if(a)ev.preventDefault();
+    var b=blockOf(ev.target);if(selBlock)selBlock.classList.remove("lpp-sel");selBlock=b;if(b)b.classList.add("lpp-sel");
+    if(ev.target.tagName==="IMG")selectImg(ev.target);else if(a)selectLink(a);else clearSel()},true);
+  d.addEventListener("dblclick",function(ev){if(ev.target.tagName==="IMG"){selectImg(ev.target);$("imgIn").click()}});
+  d.addEventListener("input",function(){changed=true});
+  d.addEventListener("beforeinput",function(){snapshot(true)});
+  d.defaultView.addEventListener("scroll",function(){if(hov)place(hov)});
+  readPageSettings()}
+var lastSnap=0;
+function snapshot(typing){var m=main();if(!m)return;var now=Date.now();if(typing&&now-lastSnap<1500)return;lastSnap=now;history.push(m.innerHTML);if(history.length>60)history.shift();$("undoBtn").disabled=false}
+$("undoBtn").addEventListener("click",function(){var m=main();if(!m||!history.length)return;m.innerHTML=history.pop();changed=true;$("undoBtn").disabled=!history.length;selBlock=null;clearSel()});
+function insertBlock(html){if(mode!=="visual"){msg($("edMsg"),"Switch to Builder to add blocks.","err");return}var m=main();if(!m)return;snapshot();
+  var t=m.ownerDocument.createElement("template");t.innerHTML=html;var el=t.content.firstElementChild;
+  if(selBlock&&selBlock.isConnected)selBlock.after(el);else m.appendChild(el);
+  if(selBlock)selBlock.classList.remove("lpp-sel");selBlock=el;el.classList.add("lpp-sel");el.scrollIntoView({behavior:"smooth",block:"center"});changed=true}
+var editing=null;
+function blockAction(a,b){if(a==="html"){editing=b;$("blockCode").value=clean(b.outerHTML);$("blockDlg").showModal();return}
+  snapshot();
+  if(a==="up"&&b.previousElementSibling)b.previousElementSibling.before(b);
+  if(a==="down"&&b.nextElementSibling&&!b.nextElementSibling.hasAttribute("data-admin"))b.nextElementSibling.after(b);
+  if(a==="dup"){var c=b.cloneNode(true);c.classList.remove("lpp-hov","lpp-sel");b.after(c)}
+  if(a==="del"){if(selBlock===b)selBlock=null;b.remove()}
+  changed=true}
+function clean(h){return h.replace(/\s?lpp-(hov|sel)/g,"").replace(/ class=""/g,"")}
+$("blockApply").addEventListener("click",function(){if(!editing)return;snapshot();var t=editing.ownerDocument.createElement("template");t.innerHTML=$("blockCode").value.trim();
+  var nodes=Array.prototype.slice.call(t.content.childNodes);editing.replaceWith.apply(editing,nodes);editing=null;changed=true;$("blockDlg").close()});
+$("blockCancel").addEventListener("click",function(){editing=null;$("blockDlg").close()});
+
+/* ---------- selected link / picture ---------- */
+function tab(name){document.querySelectorAll(".side .tabs button").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.tab===name?"true":"false")});document.querySelectorAll(".side [data-panel]").forEach(function(p){p.hidden=p.dataset.panel!==name})}
+document.querySelectorAll(".side .tabs button").forEach(function(b){b.addEventListener("click",function(){tab(b.dataset.tab)})});
+function clearSel(){selLink=selImg=null;$("linkBox").hidden=$("imgBox").hidden=true;$("selNone").hidden=false}
+function selectLink(a){selLink=a;selImg=null;$("selNone").hidden=true;$("imgBox").hidden=true;$("linkBox").hidden=false;
+  $("lnText").value=a.textContent.trim();$("lnHref").value=a.getAttribute("href")||"";
+  var c=a.classList;$("lnStyle").value=c.contains("btn")?(c.contains("solid")?"btn solid":"btn"):"";$("lnNew").checked=a.getAttribute("target")==="_blank";tab("sel")}
+function selectImg(img){selImg=img;selLink=null;$("selNone").hidden=true;$("linkBox").hidden=true;$("imgBox").hidden=false;$("imText").value=img.getAttribute("src")||"";$("imAlt").value=img.getAttribute("alt")||"";tab("sel")}
+$("lnApply").addEventListener("click",function(){var a=selLink;if(!a)return;snapshot();
+  if(!a.children.length||a.classList.contains("btn"))a.textContent=$("lnText").value;
+  a.setAttribute("href",$("lnHref").value.trim()||"#");
+  a.classList.remove("btn","solid");$("lnStyle").value.split(" ").filter(Boolean).forEach(function(c){a.classList.add(c)});
+  if($("lnNew").checked){a.setAttribute("target","_blank");a.setAttribute("rel","noopener")}else{a.removeAttribute("target");a.removeAttribute("rel")}
+  if(a.getAttribute("class")==="")a.removeAttribute("class");changed=true;msg($("edMsg"),"Link changed. Press Save to keep it.","good")});
+$("lnRemove").addEventListener("click",function(){if(!selLink)return;snapshot();selLink.remove();clearSel();changed=true});
+$("imApply").addEventListener("click",function(){if(!selImg)return;snapshot();selImg.setAttribute("src",$("imText").value.trim());selImg.setAttribute("alt",$("imAlt").value);selImg.removeAttribute("srcset");changed=true});
+$("imRemove").addEventListener("click",function(){if(!selImg)return;snapshot();selImg.remove();clearSel();changed=true});
+$("imUpload").addEventListener("click",function(){$("imgIn").click()});
+$("imgIn").addEventListener("change",async function(){var f=this.files[0];this.value="";var img=selImg;if(!f||!img)return;var m=$("edMsg");
+  if(f.size>10*1024*1024){msg(m,"That picture is over 10 MB. Use a smaller one.","err");return}
+  var path="assets/uploads/"+Date.now()+"-"+f.name.replace(/[^\w.\-]+/g,"-");msg(m,"Uploading picture...");
+  try{await putFile(path,new Uint8Array(await f.arrayBuffer()),"Upload "+path+" from admin",null);snapshot();img.setAttribute("src",path);img.removeAttribute("srcset");$("imText").value=path;changed=true;msg(m,"Picture replaced. Press Save to keep it.","good")}
+  catch(err){msg(m,"Upload failed ("+badWrite(err)+").","err")}});
+
+/* ---------- page settings ---------- */
+function readPageSettings(){var d=$("frame").contentDocument;if(!d)return;$("pgTitle").value=d.title||"";var md=d.querySelector('meta[name="description"]');$("pgDesc").value=md?md.getAttribute("content"):""}
+$("pgApply").addEventListener("click",function(){var d=$("frame").contentDocument;if(!d)return;snapshot();d.title=$("pgTitle").value;
+  [['meta[name="description"]',$("pgDesc").value],['meta[property="og:description"]',$("pgDesc").value],['meta[property="og:title"]',$("pgTitle").value]].forEach(function(x){var e=d.querySelector(x[0]);if(e)e.setAttribute("content",x[1])});
+  changed=true;msg($("edMsg"),"Page details changed. Press Save to keep them.","good")});
+
+/* ---------- new page ---------- */
+$("newPageBtn").addEventListener("click",async function(){if(cur&&changed&&!confirm("You have unsaved changes on "+cur.path+". Leave them?"))return;
+  var name=prompt("Name of the new page (for example: about-us)");if(!name)return;
+  var slug=name.toLowerCase().replace(/\.html$/,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");if(!slug){return}
+  var path=slug+".html";if(pages.indexOf(path)>=0){msg($("edMsg"),path+" already exists. Pick it from the list instead.","err");return}
+  var m=$("edMsg");msg(m,"Making "+path+"...");var base;try{base=await readText("index.html")}catch(err){msg(m,err.message,"err");return}
+  var title=name.replace(/[-_]+/g," ").replace(/\b\w/g,function(c){return c.toUpperCase()});
+  var html=base.replace(/<main>[\s\S]*<\/main>/,"<main>\n"+LIB[0][2].replace("Label",title).replace("Big <em>headline</em><br>goes here",title)+"\n</main>")
+    .replace(/<title>[\s\S]*?<\/title>/,"<title>"+title+" | LPP Media Group</title>")
+    .replace(/(<meta property="og:url" content=")[^"]*/,"$1"+SITE+path).replace(/ aria-current="page"/g,"");
+  cur={path:path,html:html,isNew:true};history=[];changed=true;$("viewLive").href=SITE+path;
+  if(pages.indexOf(path)<0){pages.push(path);var o=document.createElement("option");o.value=path;o.textContent=path+" (new)";$("pageSel").appendChild(o)}
+  $("pageSel").value=path;$("pgMenu").checked=true;$("pgMenuName").value=title;
+  if(mode==="code")$("code").value=html;else showVisual(html);msg(m,"New page "+path+". Build it, then press Save.","good")});
+
+/* ---------- save ---------- */
+function visualHtml(){var d=$("frame").contentDocument;if(!d||!d.documentElement)return cur.html;var c=d.documentElement.cloneNode(true);
+  c.querySelectorAll("[data-admin]").forEach(function(n){n.remove()});
+  c.querySelectorAll(".lpp-hov,.lpp-sel").forEach(function(n){n.classList.remove("lpp-hov","lpp-sel");if(n.getAttribute("class")==="")n.removeAttribute("class")});
+  c.querySelectorAll("[contenteditable]").forEach(function(n){n.removeAttribute("contenteditable")});
+  return unpark("<!DOCTYPE html>\n"+c.outerHTML+"\n")}
 function currentHtml(){return mode==="code"?$("code").value:visualHtml()}
-function dirty(){return changed}
-$("tabVisual").addEventListener("click",function(){if(mode==="visual")return;mode="visual";showVisual($("code").value);$("code").hidden=true;$("frame").hidden=false;this.setAttribute("aria-pressed","true");$("tabCode").setAttribute("aria-pressed","false")});
-$("tabCode").addEventListener("click",function(){if(mode==="code")return;$("code").value=visualHtml();mode="code";$("frame").hidden=true;$("code").hidden=false;this.setAttribute("aria-pressed","true");$("tabVisual").setAttribute("aria-pressed","false")});
-$("saveBtn").addEventListener("click",async function(){var m=$("edMsg"),html=currentHtml();msg(m,"Saving "+cur.path+"...");
-  try{var r=await putFile(cur.path,te.encode(html),"Edit "+cur.path+" from admin",cur.sha);cur.sha=r.content.sha;cur.html=html;changed=false;
-    msg(m,"Saved. The live site updates in about a minute.","good")}
-  catch(err){msg(m,/^403/.test(err.message)?"GitHub refused to save: the token is read-only. Edit the token on GitHub and set Contents to Read and write.":"Could not save ("+err.message+"). If someone else changed this page, reload it and try again.","err")}});
-$("lockBtn").addEventListener("click",function(){if(dirty()&&!confirm("You have unsaved changes. Lock anyway?"))return;changed=false;token=null;location.reload()});
+function addToMenu(html,path,label){var link='      <a href="'+path+'">'+label+'</a>\n';
+  return html.replace(/(<nav aria-label="(?:Pages|Footer)">\n)([\s\S]*?)(    <\/nav>)/g,function(m,a,body,c){if(body.indexOf('href="'+path+'"')>=0)return m;
+    var i=body.search(/      <a href="[^"]*buy\.html"/);return a+(i>=0?body.slice(0,i)+link+body.slice(i):body+link)+c})}
+$("saveBtn").addEventListener("click",async function(){var m=$("edMsg"),html=currentHtml(),files={};files[cur.path]=html;msg(m,"Saving...");
+  try{if($("pgMenu").checked){var label=($("pgMenuName").value||cur.path.replace(".html","")).replace(/[<>&"]/g,"");
+      files[cur.path]=addToMenu(html,cur.path,label);
+      for(var i=0;i<pages.length;i++){var p=pages[i];if(p===cur.path)continue;var t=await readText(p).catch(function(){return null});if(t){var n=addToMenu(t,p==="404.html"?"/"+cur.path:cur.path,label);if(n!==t)files[p]=n}}}
+    await commitFiles(files,(cur.isNew?"Add ":"Edit ")+cur.path+" from admin");
+    cur.html=files[cur.path];cur.isNew=false;changed=false;$("pgMenu").checked=false;await listPages();$("pageSel").value=cur.path;
+    if(Object.keys(files).length>1&&mode==="visual")showVisual(cur.html);
+    msg(m,"Saved"+(Object.keys(files).length>1?" ("+Object.keys(files).length+" pages, menu updated)":"")+". The live site updates in about a minute.","good")}
+  catch(err){msg(m,"Could not save ("+badWrite(err)+").","err")}});
+
+/* ---------- modes, view, files, lock ---------- */
+$("tabVisual").addEventListener("click",function(){if(mode==="visual")return;mode="visual";showVisual($("code").value);$("code").hidden=true;$("frame").parentElement.hidden=false;this.setAttribute("aria-pressed","true");$("tabCode").setAttribute("aria-pressed","false")});
+$("tabCode").addEventListener("click",function(){if(mode==="code")return;$("code").value=visualHtml();mode="code";$("frame").parentElement.hidden=true;$("code").hidden=false;this.setAttribute("aria-pressed","true");$("tabVisual").setAttribute("aria-pressed","false")});
 $("code").addEventListener("input",function(){changed=true});
+$("vDesk").addEventListener("click",function(){$("frame").classList.remove("phone");this.setAttribute("aria-pressed","true");$("vPhone").setAttribute("aria-pressed","false")});
+$("vPhone").addEventListener("click",function(){$("frame").classList.add("phone");this.setAttribute("aria-pressed","true");$("vDesk").setAttribute("aria-pressed","false")});
 $("uploadBtn").addEventListener("click",function(){$("fileIn").click()});
 $("fileIn").addEventListener("change",async function(){var f=this.files[0];this.value="";if(!f)return;var m=$("edMsg");
   if(f.size>25*1024*1024){msg(m,f.name+" is too big. Upload files up to 25 MB here.","err");return}
   var path="downloads/"+f.name.replace(/[^\w.\-]+/g,"-");msg(m,"Uploading "+f.name+"...");
-  try{await putFile(path,new Uint8Array(await f.arrayBuffer()),"Upload "+path+" from admin",await getSha(path));
-    msg(m,"Uploaded. Link to it as "+path,"good")}catch(err){msg(m,"Upload failed ("+err.message+").","err")}});
-$("imgIn").addEventListener("change",async function(){var f=this.files[0];this.value="";var img=window.__img;if(!f||!img)return;var m=$("edMsg");
-  if(f.size>10*1024*1024){msg(m,"That picture is over 10 MB. Use a smaller one.","err");return}
-  var path="assets/uploads/"+Date.now()+"-"+f.name.replace(/[^\w.\-]+/g,"-");msg(m,"Uploading picture...");
-  try{await putFile(path,new Uint8Array(await f.arrayBuffer()),"Upload "+path+" from admin",null);
-    var dir=cur.path.indexOf("/")>=0?"../":"";img.setAttribute("src",dir+path);img.removeAttribute("srcset");changed=true;
-    msg(m,"Picture replaced. Press Save to keep it.","good")}catch(err){msg(m,"Upload failed ("+err.message+").","err")}});
-window.addEventListener("beforeunload",function(e){if(cur&&token&&dirty()){e.preventDefault();e.returnValue=""}});
+  try{await putFile(path,new Uint8Array(await f.arrayBuffer()),"Upload "+path+" from admin",await getSha(path));msg(m,"Uploaded.","good");$("lastUpload").textContent="Link a button to: "+path}
+  catch(err){msg(m,"Upload failed ("+badWrite(err)+").","err")}});
+$("lockBtn").addEventListener("click",function(){if(changed&&!confirm("You have unsaved changes. Lock anyway?"))return;changed=false;token=null;location.reload()});
+window.addEventListener("beforeunload",function(e){if(token&&changed){e.preventDefault();e.returnValue=""}});
 start();
 })();
 </script>
