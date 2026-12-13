@@ -112,6 +112,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <div class="seg"><button type="button" id="tabVisual" aria-pressed="true">Builder</button><button type="button" id="tabCode" aria-pressed="false">Code</button></div>
       <div class="seg"><button type="button" id="vDesk" aria-pressed="true">Computer</button><button type="button" id="vPhone" aria-pressed="false">Phone</button></div>
       <span class="sp"></span>
+      <button class="btn" type="button" id="delPageBtn" style="color:#d70015;border-color:#d70015">Delete page</button>
       <a class="btn" id="viewLive" href="#" target="_blank" rel="noopener">View live</a>
       <button class="btn solid" type="button" id="saveBtn">Save</button>
       <button class="btn" type="button" id="lockBtn">Lock</button>
@@ -130,6 +131,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
           <div class="lib" id="lib"></div>
         </div>
         <div data-panel="sel" hidden>
+          <div id="blockBox" hidden><h3>Selected block</h3><div class="row"><button class="btn" type="button" data-bact="up">Move up</button><button class="btn" type="button" data-bact="down">Move down</button><button class="btn" type="button" data-bact="dup">Copy</button><button class="btn" type="button" data-bact="html">Edit HTML</button><button class="btn" type="button" data-bact="del" style="color:#d70015;border-color:#d70015">Delete block</button></div></div>
           <p class="hint" id="selNone">Click a link, button or picture on the page to change it here. Click text to type.</p>
           <div id="linkBox" hidden>
             <h3>Link or button</h3>
@@ -282,15 +284,15 @@ function main(){var d=$("frame").contentDocument;return d&&(d.querySelector("mai
 function blocks(){var m=main();return m?Array.prototype.filter.call(m.children,function(c){return !c.hasAttribute("data-admin")&&c.tagName!=="TEMPLATE"}):[]}
 function blockOf(el){var m=main();while(el&&el.parentElement&&el.parentElement!==m)el=el.parentElement;return el&&el.parentElement===m&&!el.hasAttribute("data-admin")?el:null}
 function setupFrame(d){d.designMode="on";
-  var bar=d.createElement("div");bar.className="lpp-ed-bar";bar.setAttribute("data-admin","");bar.contentEditable="false";bar.hidden=true;
+  var bar=d.createElement("div");bar.className="lpp-ed-bar";bar.setAttribute("data-admin","");bar.contentEditable="false";bar.style.display="none";
   [["↑","up"],["↓","down"],["Copy","dup"],["HTML","html"],["Delete","del"]].forEach(function(b){var x=d.createElement("button");x.type="button";x.textContent=b[0];x.dataset.act=b[1];if(b[1]==="del")x.className="del";bar.appendChild(x)});
   d.body.appendChild(bar);var hov=null;
-  function place(b){if(!b){bar.hidden=true;return}var r=b.getBoundingClientRect();bar.hidden=false;bar.style.top=(r.top+d.defaultView.scrollY+8)+"px";bar.style.left=(Math.max(8,r.right+d.defaultView.scrollX-bar.offsetWidth-8))+"px"}
+  function place(b){if(!b){bar.style.display="none";return}var r=b.getBoundingClientRect();bar.style.display="flex";bar.style.top=(r.top+d.defaultView.scrollY+8)+"px";bar.style.left=(Math.max(8,r.right+d.defaultView.scrollX-bar.offsetWidth-8))+"px"}
   d.addEventListener("mouseover",function(ev){if(bar.contains(ev.target))return;var b=blockOf(ev.target);if(b===hov)return;if(hov)hov.classList.remove("lpp-hov");hov=b;if(b){b.classList.add("lpp-hov");place(b)}});
   bar.addEventListener("mousedown",function(ev){ev.preventDefault()});
   bar.addEventListener("click",function(ev){var a=ev.target.dataset&&ev.target.dataset.act;if(!a||!hov)return;ev.preventDefault();blockAction(a,hov);place(hov&&hov.isConnected?hov:null)});
   d.addEventListener("click",function(ev){if(bar.contains(ev.target))return;var a=ev.target.closest&&ev.target.closest("a");if(a)ev.preventDefault();
-    var b=blockOf(ev.target);if(selBlock)selBlock.classList.remove("lpp-sel");selBlock=b;if(b)b.classList.add("lpp-sel");
+    var b=blockOf(ev.target);if(selBlock)selBlock.classList.remove("lpp-sel");selBlock=b;if(b)b.classList.add("lpp-sel");$("blockBox").hidden=!b;if(b)tab("sel");
     if(ev.target.tagName==="IMG")selectImg(ev.target);else if(a)selectLink(a);else clearSel()},true);
   d.addEventListener("dblclick",function(ev){if(ev.target.tagName==="IMG"){selectImg(ev.target);$("imgIn").click()}});
   d.addEventListener("input",function(){changed=true});
@@ -396,6 +398,23 @@ $("fileIn").addEventListener("change",async function(){var f=this.files[0];this.
   catch(err){msg(m,"Upload failed ("+badWrite(err)+").","err")}});
 $("lockBtn").addEventListener("click",function(){if(changed&&!confirm("You have unsaved changes. Lock anyway?"))return;changed=false;token=null;location.reload()});
 window.addEventListener("beforeunload",function(e){if(token&&changed){e.preventDefault();e.returnValue=""}});
+/* ---------- selected block controls + delete page ---------- */
+document.querySelectorAll("#blockBox [data-bact]").forEach(function(b){b.addEventListener("click",function(){if(!selBlock||!selBlock.isConnected)return;var a=b.dataset.bact;var blk=selBlock;blockAction(a,blk);if(a==="del"){$("blockBox").hidden=true}else if(blk.isConnected){blk.scrollIntoView({behavior:"smooth",block:"center"})}})});
+var PROTECT=["index.html","products.html","games.html","not-our-games.html","shows.html","about.html","buy.html","privacy.html","terms.html","404.html"];
+$("delPageBtn").addEventListener("click",async function(){if(!cur)return;var m=$("edMsg"),p=cur.path;
+  if(PROTECT.indexOf(p)>=0){msg(m,p+" is one of the main pages and can't be deleted here. Remove its blocks instead, or delete it in the Code tab.","err");return}
+  if(cur.isNew){pages=pages.filter(function(x){return x!==p});cur=null;changed=false;await listPages();$("pageSel").value="index.html";loadPage("index.html");return}
+  if(!confirm("Delete "+p+" from the live site? It also comes off every menu. This can't be undone here."))return;
+  msg(m,"Deleting "+p+"...");
+  try{var files={},ref=await gh("git/ref/heads/"+BRANCH),base=await gh("git/commits/"+ref.object.sha),tree=[{path:p,mode:"100644",type:"blob",sha:null}];
+    for(var i=0;i<pages.length;i++){var q=pages[i];if(q===p)continue;var t=await readText(q).catch(function(){return null});if(!t)continue;
+      var n=t.replace(new RegExp('      <a href="/?'+p.replace(/[.]/g,"\\.")+'"[^>]*>[^<]*</a>\n',"g"),"");if(n!==t){var blob=await gh("git/blobs",{method:"POST",body:JSON.stringify({content:b64enc(te.encode(n)),encoding:"base64"})});tree.push({path:q,mode:"100644",type:"blob",sha:blob.sha})}}
+    var tr=await gh("git/trees",{method:"POST",body:JSON.stringify({base_tree:base.tree.sha,tree:tree})});
+    var c=await gh("git/commits",{method:"POST",body:JSON.stringify({message:"Delete "+p+" from admin",tree:tr.sha,parents:[ref.object.sha]})});
+    await gh("git/refs/heads/"+BRANCH,{method:"PATCH",body:JSON.stringify({sha:c.sha})});
+    changed=false;cur=null;await listPages();$("pageSel").value="index.html";await loadPage("index.html");msg(m,p+" deleted. The live site updates in about a minute.","good")}
+  catch(err){msg(m,"Could not delete ("+badWrite(err)+").","err")}});
+
 start();
 })();
 </script>
