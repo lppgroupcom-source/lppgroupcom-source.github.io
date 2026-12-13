@@ -131,7 +131,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
           <div class="lib" id="lib"></div>
         </div>
         <div data-panel="sel" hidden>
-          <div id="blockBox" hidden><h3>Selected block</h3><div class="row"><button class="btn" type="button" data-bact="up">Move up</button><button class="btn" type="button" data-bact="down">Move down</button><button class="btn" type="button" data-bact="dup">Copy</button><button class="btn" type="button" data-bact="html">Edit HTML</button><button class="btn" type="button" data-bact="del" style="color:#d70015;border-color:#d70015">Delete block</button></div></div>
+          <div id="partBox" hidden><h3>Selected part: <span id="partName"></span></h3><p class="hint">The orange outline shows what these buttons change.</p><div class="row"><button class="btn" type="button" data-pact="parent">Select bigger part</button><button class="btn" type="button" data-pact="up">Move earlier</button><button class="btn" type="button" data-pact="down">Move later</button><button class="btn" type="button" data-pact="dup">Copy</button><button class="btn" type="button" data-pact="del" style="color:#d70015;border-color:#d70015">Delete part</button></div></div>
+          <div id="blockBox" hidden><h3>Whole block</h3><div class="row"><button class="btn" type="button" data-bact="up">Move up</button><button class="btn" type="button" data-bact="down">Move down</button><button class="btn" type="button" data-bact="dup">Copy</button><button class="btn" type="button" data-bact="html">Edit HTML</button><button class="btn" type="button" data-bact="del" style="color:#d70015;border-color:#d70015">Delete block</button></div></div>
           <p class="hint" id="selNone">Click a link, button or picture on the page to change it here. Click text to type.</p>
           <div id="linkBox" hidden>
             <h3>Link or button</h3>
@@ -277,7 +278,7 @@ async function loadPage(path){var m=$("edMsg");msg(m,"Loading "+path+"...");
 /* scripts are parked while editing so nothing on the page runs inside the editor */
 function park(html){scripts=[];return html.replace(/<script\b[\s\S]*?<\/script>/gi,function(s){scripts.push(s);return '<template data-parked="'+(scripts.length-1)+'"></template>'})}
 function unpark(html){return html.replace(/<template data-parked="(\d+)"><\/template>/g,function(m,i){return scripts[+i]||""})}
-var EDCSS='[data-admin]{all:initial}.lpp-ed-bar{position:absolute;z-index:99999;display:flex;gap:4px;font:600 12px/1 -apple-system,sans-serif}.lpp-ed-bar button{all:initial;font:600 12px/1 -apple-system,sans-serif;background:#1d1d1f;color:#fff;padding:7px 9px;border-radius:8px;cursor:pointer}.lpp-ed-bar button.del{background:#d70015}.lpp-sel{outline:3px solid #6b46e5!important;outline-offset:-3px}.lpp-hov{outline:2px dashed #a48bff!important;outline-offset:-2px}img:hover{outline:2px dashed #6b46e5;cursor:pointer}a:hover{cursor:pointer}';
+var EDCSS='[data-admin]{all:initial}.lpp-ed-bar{position:absolute;z-index:99999;display:flex;gap:4px;font:600 12px/1 -apple-system,sans-serif}.lpp-ed-bar button{all:initial;font:600 12px/1 -apple-system,sans-serif;background:#1d1d1f;color:#fff;padding:7px 9px;border-radius:8px;cursor:pointer}.lpp-ed-bar button.del{background:#d70015}.lpp-sel{outline:3px solid #6b46e5!important;outline-offset:-3px}.lpp-part{outline:3px solid #ff9f0a!important;outline-offset:2px}.lpp-hov{outline:2px dashed #a48bff!important;outline-offset:-2px}img:hover{outline:2px dashed #6b46e5;cursor:pointer}a:hover{cursor:pointer}';
 function showVisual(html){var doc=park(html).replace(/<head([^>]*)>/i,function(m){return m+'<base href="'+SITE+'" data-admin><style data-admin>'+EDCSS+'</style>'});
   var fr=$("frame");fr.onload=function(){setupFrame(fr.contentDocument)};fr.srcdoc=doc}
 function main(){var d=$("frame").contentDocument;return d&&(d.querySelector("main")||d.body)}
@@ -292,7 +293,7 @@ function setupFrame(d){d.designMode="on";
   bar.addEventListener("mousedown",function(ev){ev.preventDefault()});
   bar.addEventListener("click",function(ev){var a=ev.target.dataset&&ev.target.dataset.act;if(!a||!hov)return;ev.preventDefault();blockAction(a,hov);place(hov&&hov.isConnected?hov:null)});
   d.addEventListener("click",function(ev){if(bar.contains(ev.target))return;var a=ev.target.closest&&ev.target.closest("a");if(a)ev.preventDefault();
-    var b=blockOf(ev.target);if(selBlock)selBlock.classList.remove("lpp-sel");selBlock=b;if(b)b.classList.add("lpp-sel");$("blockBox").hidden=!b;if(b)tab("sel");
+    var b=blockOf(ev.target);if(selBlock)selBlock.classList.remove("lpp-sel");selBlock=b;if(b)b.classList.add("lpp-sel");selectPart(ev.target.nodeType===1?ev.target:ev.target.parentElement);$("blockBox").hidden=!b;if(b)tab("sel");
     if(ev.target.tagName==="IMG")selectImg(ev.target);else if(a)selectLink(a);else clearSel()},true);
   d.addEventListener("dblclick",function(ev){if(ev.target.tagName==="IMG"){selectImg(ev.target);$("imgIn").click()}});
   d.addEventListener("input",function(){changed=true});
@@ -314,7 +315,7 @@ function blockAction(a,b){if(a==="html"){editing=b;$("blockCode").value=clean(b.
   if(a==="dup"){var c=b.cloneNode(true);c.classList.remove("lpp-hov","lpp-sel");b.after(c)}
   if(a==="del"){if(selBlock===b)selBlock=null;b.remove()}
   changed=true}
-function clean(h){return h.replace(/\s?lpp-(hov|sel)/g,"").replace(/ class=""/g,"")}
+function clean(h){return h.replace(/\s?lpp-(hov|sel|part)/g,"").replace(/ class=""/g,"")}
 $("blockApply").addEventListener("click",function(){if(!editing)return;snapshot();var t=editing.ownerDocument.createElement("template");t.innerHTML=$("blockCode").value.trim();
   var nodes=Array.prototype.slice.call(t.content.childNodes);editing.replaceWith.apply(editing,nodes);editing=null;changed=true;$("blockDlg").close()});
 $("blockCancel").addEventListener("click",function(){editing=null;$("blockDlg").close()});
@@ -367,7 +368,7 @@ $("newPageBtn").addEventListener("click",async function(){if(cur&&changed&&!conf
 /* ---------- save ---------- */
 function visualHtml(){var d=$("frame").contentDocument;if(!d||!d.documentElement)return cur.html;var c=d.documentElement.cloneNode(true);
   c.querySelectorAll("[data-admin]").forEach(function(n){n.remove()});
-  c.querySelectorAll(".lpp-hov,.lpp-sel").forEach(function(n){n.classList.remove("lpp-hov","lpp-sel");if(n.getAttribute("class")==="")n.removeAttribute("class")});
+  c.querySelectorAll(".lpp-hov,.lpp-sel,.lpp-part").forEach(function(n){n.classList.remove("lpp-hov","lpp-sel","lpp-part");if(n.getAttribute("class")==="")n.removeAttribute("class")});
   c.querySelectorAll("[contenteditable]").forEach(function(n){n.removeAttribute("contenteditable")});
   return unpark("<!DOCTYPE html>\n"+c.outerHTML+"\n")}
 function currentHtml(){return mode==="code"?$("code").value:visualHtml()}
@@ -414,6 +415,28 @@ $("delPageBtn").addEventListener("click",async function(){if(!cur)return;var m=$
     await gh("git/refs/heads/"+BRANCH,{method:"PATCH",body:JSON.stringify({sha:c.sha})});
     changed=false;cur=null;await listPages();$("pageSel").value="index.html";await loadPage("index.html");msg(m,p+" deleted. The live site updates in about a minute.","good")}
   catch(err){msg(m,"Could not delete ("+badWrite(err)+").","err")}});
+
+/* ---------- small parts (a card, a button, a paragraph...) ---------- */
+var selPart=null;
+function partName(el){if(!el)return"";var c=el.classList,t=el.tagName;
+  if(c.contains("card"))return"Card";if(c.contains("tile"))return"Game tile";if(c.contains("m-tile"))return"Strip card";if(c.contains("m-cube"))return"Cube";
+  if(c.contains("product"))return"Product";if(c.contains("grid"))return"Row of cards";if(c.contains("tiles"))return"Tile grid";if(c.contains("cta"))return"Button row";
+  if(c.contains("stats"))return"Number row";if(el.parentElement&&el.parentElement.classList.contains("stats"))return"Number";if(c.contains("cube"))return"Cube";
+  if(t==="A")return c.contains("btn")?"Button":"Link";if(t==="IMG")return"Picture";if(t==="FIGURE")return"Picture with caption";if(t==="VIDEO")return"Video";
+  if(/^H[1-6]$/.test(t))return"Heading";if(t==="P")return"Paragraph";if(t==="LI")return"List item";if(t==="UL"||t==="OL")return"List";if(t==="DETAILS")return"Question";
+  if(t==="SECTION"||t==="HEADER"||t==="ARTICLE")return"Block";if(t==="SPAN"||t==="SMALL"||t==="STRONG"||t==="EM"||t==="B")return"Text";return"Box"}
+function selectPart(el){var m=main();if(selPart)selPart.classList.remove("lpp-part");
+  if(!el||!m||el===m||!m.contains(el)||el.closest("[data-admin]")){selPart=null;$("partBox").hidden=true;return}
+  while(el.parentElement&&el.parentElement!==m&&/^(STRONG|EM|B|I|BR|SPAN|SMALL|U)$/.test(el.tagName)&&el.parentElement.tagName!=="A")el=el.parentElement;
+  selPart=el;el.classList.add("lpp-part");$("partName").textContent=partName(el);$("partBox").hidden=false}
+document.querySelectorAll("#partBox [data-pact]").forEach(function(b){b.addEventListener("click",function(){var el=selPart,m=main();if(!el||!el.isConnected||!m)return;var a=b.dataset.pact;
+  if(a==="parent"){if(el.parentElement&&el.parentElement!==m)selectPart(el.parentElement);return}
+  snapshot();
+  if(a==="up"&&el.previousElementSibling&&!el.previousElementSibling.hasAttribute("data-admin"))el.previousElementSibling.before(el);
+  if(a==="down"&&el.nextElementSibling&&!el.nextElementSibling.hasAttribute("data-admin"))el.nextElementSibling.after(el);
+  if(a==="dup"){var c=el.cloneNode(true);c.classList.remove("lpp-part","lpp-sel","lpp-hov");el.after(c)}
+  if(a==="del"){var p=el.parentElement;if(el===selBlock)selBlock=null;el.remove();selPart=null;$("partBox").hidden=true;if(selLink&&!selLink.isConnected||selImg&&!selImg.isConnected)clearSel();if(p&&p!==m&&p.isConnected)selectPart(p)}
+  changed=true})});
 
 start();
 })();
